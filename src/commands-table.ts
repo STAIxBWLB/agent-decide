@@ -1,26 +1,167 @@
-/** The single source of the CLI surface: help text is rendered from it and the parser reads its options. */
-export interface CommandSpec { name: string; usage: string; summary: string; options: Record<string, "flag" | "value"> }
+/** The single source of the CLI surface: help text is rendered from it, the parser reads its options and the help lint checks it. */
+export type Group = "decide" | "evaluate" | "shadow log" | "registry" | "servers";
+export const GROUPS: readonly Group[] = ["decide", "evaluate", "shadow log", "registry", "servers"];
+
+export interface CommandSpec {
+  name: string;
+  group: Group;
+  /** Notation: <required>, [optional], a|b, ... (CLI output standard v1). */
+  usage: string;
+  /** One imperative verb phrase, ASCII, no trailing period, at most 60 characters. */
+  summary: string;
+  options: Record<string, "flag" | "value">;
+  /** One short line per option (what it is for). */
+  flags: Record<string, string>;
+  /** One or two complete commands; every command that takes arguments has one. */
+  examples: readonly string[];
+  /** Long help: exit codes, endpoints and caveats that do not belong in the summary. */
+  details?: string;
+}
+
 const json = { "--json": "flag" } as const;
+const JSON_FLAG = { "--json": "print the result as JSON (never colored)" } as const;
+
 export const COMMANDS: readonly CommandSpec[] = [
-  { name: "ask", usage: "ask --question FILE (--state TEXT | --state-file FILE | --state -) [--pii] [--min-margin X] [--provider NAME] [--json]", summary: "ask one choice question; exit 0 decided, 3 abstained",
-    options: { "--question": "value", "--state": "value", "--state-file": "value", "--pii": "flag", "--min-margin": "value", "--provider": "value", ...json } },
-  { name: "eval", usage: "eval --question FILE --set FILE [--provider NAME] [--limit N] [--min-margin X] [--rows-out FILE] [--flip-question FILE] [--json]", summary: "replay a labelled JSONL set; writes no shadow records",
-    options: { "--question": "value", "--set": "value", "--provider": "value", "--limit": "value", "--min-margin": "value", "--rows-out": "value", "--flip-question": "value", ...json } },
-  { name: "eval compare", usage: "eval compare A B --seed N [--resamples N] [--json]", summary: "paired content-free row comparison with an explicit bootstrap seed",
-    options: { "--seed": "value", "--resamples": "value", ...json } },
-  { name: "predict", usage: "predict --question FILE --set FILE --rows-out FILE [--provider NAME] [--flip-question FILE]", summary: "label-free replay of an unlabelled JSONL set into per-row prediction records; no shadow record, no metric",
-    options: { "--question": "value", "--set": "value", "--rows-out": "value", "--provider": "value", "--flip-question": "value" } },
-  { name: "score", usage: "score --rows FILE --labels FILE [--rows-out FILE] [--json]", summary: "join prediction records to { id, label } rows and report as eval does",
-    options: { "--rows": "value", "--labels": "value", "--rows-out": "value", ...json } },
-  { name: "calibrate", usage: "calibrate --question FILE --set FILE [--provider NAME] [--target-accuracy X] [--confirm] [--json]", summary: "fit a temperature and margin threshold on a labelled set; saves only with --confirm",
-    options: { "--question": "value", "--set": "value", "--provider": "value", "--target-accuracy": "value", "--confirm": "flag", ...json } },
-  { name: "route", usage: "route --request FILE|- [--json]", summary: "choose a model alias and effort from a policy; exit 0 picked, 3 no candidate",
-    options: { "--request": "value", ...json } },
-  { name: "serve", usage: "serve [--port N] [--host 127.0.0.1|::1]", summary: "loopback HTTP server: /v1/systemone, /v1/route, /v1/health; SIGHUP reloads",
-    options: { "--port": "value", "--host": "value" } },
-  { name: "mcp", usage: "mcp", summary: "stdio MCP server with the adec_* tools", options: {} },
-  { name: "shadow label", usage: "shadow label <id> <label> [--json]", summary: "record the observed outcome of a decision or route", options: json },
-  { name: "shadow report", usage: "shadow report [--json]", summary: "per-question decisions and per-policy routes with outcomes", options: json },
-  { name: "providers", usage: "providers [--json]", summary: "list configured providers (never keys)", options: json },
-  { name: "models", usage: "models [--json]", summary: "providers with pinned versions and calibration status", options: json },
+  {
+    name: "ask", group: "decide",
+    usage: "ask --question <file> (--state <text> | --state-file <file> | --state -) [--pii] [--min-margin <x>] [--provider <name>] [--json]",
+    summary: "ask one choice question",
+    options: { "--question": "value", "--state": "value", "--state-file": "value", "--pii": "flag", "--min-margin": "value", "--provider": "value", ...json },
+    flags: {
+      "--question": "question JSON file",
+      "--state": "state text, or - to read it from stdin",
+      "--state-file": "read the state from a file",
+      "--pii": "state holds PII: ask on-prem providers only",
+      "--min-margin": "abstain below this margin, 0 to 1",
+      "--provider": "provider name from config.json",
+      ...JSON_FLAG,
+    },
+    examples: ["adec ask --question triage.json --state-file turn.txt", "git diff | adec ask --question review.json --state - --json"],
+    details: "Exit 0 with a choice, 3 when abstaining, 2 on a usage or configuration error. A decision is a proposal; adec never applies it.",
+  },
+  {
+    name: "route", group: "decide",
+    usage: "route --request <file>|- [--json]",
+    summary: "choose a model alias and effort from a policy",
+    options: { "--request": "value", ...json },
+    flags: { "--request": "route request JSON file, or - for stdin", ...JSON_FLAG },
+    examples: ["adec route --request request.json"],
+    details: "Exit 0 with a pick (a fallback included), 3 with no candidate. The CLI never pins; pins live in adec serve.",
+  },
+  {
+    name: "eval", group: "evaluate",
+    usage: "eval --question <file> --set <file> [--provider <name>] [--limit <n>] [--min-margin <x>] [--rows-out <file>] [--flip-question <file>] [--json]",
+    summary: "replay a labelled JSONL set and report metrics",
+    options: { "--question": "value", "--set": "value", "--provider": "value", "--limit": "value", "--min-margin": "value", "--rows-out": "value", "--flip-question": "value", ...json },
+    flags: {
+      "--question": "question JSON file",
+      "--set": "labelled JSONL set (id, state, label, tags)",
+      "--provider": "provider name from config.json",
+      "--limit": "replay only the first n rows",
+      "--min-margin": "abstain below this margin, 0 to 1",
+      "--rows-out": "write per-row results to a new file",
+      "--flip-question": "reworded question for flip agreement",
+      ...JSON_FLAG,
+    },
+    examples: ["adec eval --question triage.json --set labelled.jsonl", "adec eval --question triage.json --set labelled.jsonl --rows-out a.jsonl"],
+    details: "Writes no shadow records. PII rows are skipped for off-prem providers.",
+  },
+  {
+    name: "eval compare", group: "evaluate",
+    usage: "eval compare <a> <b> --seed <n> [--resamples <n>] [--json]",
+    summary: "compare two per-row result files with paired tests",
+    options: { "--seed": "value", "--resamples": "value", ...json },
+    flags: { "--seed": "bootstrap seed, 0 to 4294967295 (required)", "--resamples": "bootstrap resamples (default 2000)", ...JSON_FLAG },
+    examples: ["adec eval compare a.jsonl b.jsonl --seed 1"],
+    details: "Inputs are --rows-out files from eval or score. Reports exact McNemar and a seeded paired bootstrap; makes no winner recommendation.",
+  },
+  {
+    name: "predict", group: "evaluate",
+    usage: "predict --question <file> --set <file> --rows-out <file> [--provider <name>] [--flip-question <file>]",
+    summary: "replay an unlabelled set into prediction records",
+    options: { "--question": "value", "--set": "value", "--rows-out": "value", "--provider": "value", "--flip-question": "value" },
+    flags: {
+      "--question": "question JSON file",
+      "--set": "unlabelled JSONL set (id, state, tags)",
+      "--rows-out": "write the prediction records to a new file",
+      "--provider": "provider name from config.json",
+      "--flip-question": "reworded question for flip agreement",
+    },
+    examples: ["adec predict --question triage.json --set unlabelled.jsonl --rows-out preds.jsonl"],
+    details: "Label-free: reads no label, writes no shadow record and no metric. Score the records with adec score.",
+  },
+  {
+    name: "score", group: "evaluate",
+    usage: "score --rows <file> --labels <file> [--rows-out <file>] [--json]",
+    summary: "score prediction records against labels",
+    options: { "--rows": "value", "--labels": "value", "--rows-out": "value", ...json },
+    flags: { "--rows": "prediction records from adec predict", "--labels": "labels JSONL: { id, label }", "--rows-out": "write per-row results to a new file", ...JSON_FLAG },
+    examples: ["adec score --rows preds.jsonl --labels labels.jsonl"],
+    details: "Joins by id and reports exactly as eval does.",
+  },
+  {
+    name: "calibrate", group: "evaluate",
+    usage: "calibrate --question <file> --set <file> [--provider <name>] [--target-accuracy <x>] [--confirm] [--json]",
+    summary: "fit a temperature and margin threshold",
+    options: { "--question": "value", "--set": "value", "--provider": "value", "--target-accuracy": "value", "--confirm": "flag", ...json },
+    flags: {
+      "--question": "question JSON file",
+      "--set": "labelled JSONL set, as for eval",
+      "--provider": "provider name from config.json",
+      "--target-accuracy": "accuracy to reach, 0 to 1 (default 0.9)",
+      "--confirm": "save the fit (without it, a preview)",
+      ...JSON_FLAG,
+    },
+    examples: ["adec calibrate --question triage.json --set labelled.jsonl", "adec calibrate --question triage.json --set labelled.jsonl --confirm"],
+    details: "Saves only with --confirm. ask and mcp apply a saved fit from the next call, a running adec serve after SIGHUP.",
+  },
+  {
+    name: "shadow label", group: "shadow log",
+    usage: "shadow label <id> <label> [--json]",
+    summary: "record the outcome of a decision or route",
+    options: json, flags: JSON_FLAG,
+    examples: ["adec shadow label 0f3a9c2e5b7d4e1f8a6b2c9d0e1f2a3b accepted"],
+    details: "A decision takes one of its option ids or accepted, rejected, unknown; a route takes completed, failed, retried or unknown.",
+  },
+  {
+    name: "shadow report", group: "shadow log",
+    usage: "shadow report [--json]",
+    summary: "summarize decisions and routes with their outcomes",
+    options: json, flags: JSON_FLAG, examples: [],
+  },
+  {
+    name: "providers", group: "registry",
+    usage: "providers [--json]",
+    summary: "list configured providers",
+    options: json, flags: JSON_FLAG, examples: [],
+    details: "Keys are never shown.",
+  },
+  {
+    name: "models", group: "registry",
+    usage: "models [--json]",
+    summary: "show pinned model versions and calibration status",
+    options: json, flags: JSON_FLAG, examples: [],
+  },
+  {
+    name: "serve", group: "servers",
+    usage: "serve [--port <n>] [--host 127.0.0.1|::1]",
+    summary: "run the loopback HTTP server",
+    options: { "--port": "value", "--host": "value" },
+    flags: { "--port": "port to listen on, 0 to 65535", "--host": "loopback address to bind" },
+    examples: ["adec serve --port 8740"],
+    details: "Endpoints /v1/systemone, /v1/route and /v1/health; no authentication, loopback only. SIGHUP reloads configuration, policies and fits; SIGINT stops.",
+  },
+  {
+    name: "mcp", group: "servers",
+    usage: "mcp",
+    summary: "run the stdio MCP server with the adec tools",
+    options: {}, flags: {}, examples: [],
+    details: "Tools adec_ask, adec_route, adec_models, adec_shadow_label and adec_shadow_report. stdout carries the protocol only.",
+  },
 ];
+
+/** Options every command accepts; parsed before the command's own options. */
+export const GLOBAL_FLAGS: Record<string, string> = {
+  "--color": "color: auto, always or never (default auto)",
+  "--help": "show this command's help (also -h)",
+};

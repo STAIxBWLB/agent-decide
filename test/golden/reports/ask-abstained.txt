@@ -13,5 +13,5 @@
 
 ▸ Next
   Record the outcome when it is known:
-    →  adec shadow label 0f3a9c2e5b7d4e1f8a6b2c9d0e1f2a3b implement
+    →  adec shadow label 0f3a9c2e5b7d4e1f8a6b2c9d0e1f2a3b unknown
   Labels: implement, review, plan, accepted, rejected, unknown

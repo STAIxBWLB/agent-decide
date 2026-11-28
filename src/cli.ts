@@ -143,10 +143,8 @@ function serveLog(line: string, policy: OutputPolicy): string {
 
 async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
   const home = adecHome(io.env), asJson = p.flags.has("--json");
-  // --json is never colored or wrapped; human text goes through the output module.
   // --json is never colored or wrapped; human reports are rendered by src/output.ts only when asked for.
   const show = (value: unknown, human: () => string) => io.out(asJson ? JSON.stringify(value, null, 2) : human());
-  const output = policy;
   switch (p.spec.name) {
     case "ask": {
       noPositional(p);
@@ -234,7 +232,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const config = await loadConfig(home);
       const routing = await loadPolicy(home, request.policyId, config);
       const r = await route(request, routing, selectProvider(config, routing.provider), { shadowDir: shadowDir(home) });
-      show(r, () => routeReportText(r, output));
+      show(r, () => routeReportText(r, policy));
       return r.alias === null ? EXIT.abstained : EXIT.ok;
     }
     case "serve": {

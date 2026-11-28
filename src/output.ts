@@ -126,7 +126,7 @@ export function askReport(d: AskView, options: { labels: readonly string[] }, po
   ]);
   const probs = Object.entries(d.probabilities).sort((a, b) => b[1] - a[1]);
   if (probs.length) r.section("Probabilities").kv(probs.map(([id, p]) => [id, fmt(p)]));
-  r.section("Next").note("Record the outcome when it is known:").next(`adec shadow label ${d.id} ${options.labels[0] ?? "accepted"}`)
+  r.section("Next").note("Record the outcome when it is known:").next(`adec shadow label ${d.id} ${d.abstain || d.choice === null ? "unknown" : d.choice}`)
     .note(`Labels: ${options.labels.join(", ")}`);
   return done(r, policy);
 }

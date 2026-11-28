@@ -1,18 +1,16 @@
-import { once } from "node:events";
 import type { Readable, Writable } from "node:stream";
+import { serve, type ServeOptions } from "@staix/mcp-stdio";
 import { loadFits, modelsReport } from "./calibrate.ts";
 import { loadConfig, selectProvider } from "./config.ts";
-import { parseMinMargin, parseQuestion, unknownFields, UsageError } from "./contract.ts";
+import { parseMinMargin, parseQuestion, UsageError } from "./contract.ts";
 import { decide } from "./decide.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import { VERSION } from "./serve.ts";
 import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
-/** Newline-delimited JSON-RPC 2.0 over stdio, tools only (the family's hand-rolled MCP; framing as in vault-mem). */
+/** Stdio MCP through @staix/mcp-stdio (#13): this file holds only the tool table, the handlers and the options. */
 export const FRAME_BYTES = 1024 * 1024;
-const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = { type: "string" } as const;
 const bool = { type: "boolean" } as const;
 /** Closed object schema; the handler's parse function still checks values (patterns, bounds, uniqueness). */
@@ -45,17 +43,11 @@ export const TOOLS = [
     inputSchema: { type: "object", additionalProperties: false, properties: {} } },
 ] as const;
 
-function args(raw: Record<string, unknown>, allowed: readonly string[], tool: string): Record<string, unknown> {
-  const unknown = Object.keys(raw).filter(k => !allowed.includes(k));
-  if (unknown.length) throw new UsageError(`${tool}: ${unknownFields(unknown, allowed, "argument")}`);
-  return raw;
-}
-
-/** Tool handlers; every input goes through the CLI's parse/check functions. */
+/** Tool handlers. The core checks arguments against TOOLS first; values still go through the CLI's parse/check functions. */
 export function handlers(home: string): Record<string, (a: Record<string, unknown>) => Promise<unknown>> {
   return {
     async adec_ask(raw) {
-      const a = args(raw, ["question", "state", "pii", "minMargin", "provider"], "adec_ask");
+      const a = raw;
       if (a.provider !== undefined && typeof a.provider !== "string") throw new UsageError("adec_ask: provider must be a provider name");
       const config = await loadConfig(home);
       const provider = selectProvider(config, a.provider as string | undefined);
@@ -63,85 +55,34 @@ export function handlers(home: string): Record<string, (a: Record<string, unknow
         ...(a.minMargin === undefined ? {} : { minMargin: parseMinMargin(a.minMargin) }) }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
     },
     async adec_route(raw) {
-      const request = parseRouteRequest(args(raw, ["request"], "adec_route").request);
+      const request = parseRouteRequest(raw.request);
       const config = await loadConfig(home);
       const policy = await loadPolicy(home, request.policyId, config);
       return route(request, policy, selectProvider(config, policy.provider), { shadowDir: shadowDir(home) });
     },
-    async adec_models(raw) { args(raw, [], "adec_models"); return modelsReport(await loadConfig(home), await loadFits(home)); },
+    async adec_models() { return modelsReport(await loadConfig(home), await loadFits(home)); },
     async adec_shadow_label(raw) {
-      const a = args(raw, ["id", "label"], "adec_shadow_label");
-      return labelOutcome(shadowDir(home), a.id as string, a.label as string);
+      return labelOutcome(shadowDir(home), raw.id as string, raw.label as string);
     },
-    async adec_shadow_report(raw) {
-      args(raw, [], "adec_shadow_report");
+    async adec_shadow_report() {
       return { questions: await shadowReport(shadowDir(home)), policies: await routeReport(shadowDir(home)) };
     },
   };
 }
 
+/** Options for the shared core: adec's 1 MiB frame, its state bound, unbounded results and the CLI's usage messages. */
+export function serveOptions(home: string): Omit<ServeOptions, "input" | "output" | "close"> {
+  return {
+    name: "adec", version: VERSION, tools: TOOLS, handlers: handlers(home),
+    // As before the migration, only the 1 MiB frame bounds strings (a state may be up to maxStateChars 200000) and results
+    // are not capped (a large shadow report). The core's defaults (64 KiB frame, 65536-unit strings, 256 KiB result) are smaller.
+    limits: { frameBytes: FRAME_BYTES, defaultStringLength: FRAME_BYTES, resultBytes: Infinity },
+    // Usage errors carry the CLI's message (field and fix, never content); anything else is named by class only.
+    failureText: failure => failure instanceof UsageError ? failure.message : `unexpected error (${failure instanceof Error ? failure.name : "unknown"})`,
+  };
+}
+
 /** Serve until input ends. stdout carries protocol messages only. */
-export async function serveMcp(home: string, input: Readable | AsyncIterable<Uint8Array | string> = process.stdin, output: Writable = process.stdout): Promise<void> {
-  const tools = handlers(home);
-  let phase: "new" | "initializing" | "ready" = "new";
-  const send = async (response: unknown) => { if (!output.write(JSON.stringify(response) + "\n")) await once(output, "drain"); };
-  const error = (id: unknown, code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } });
-  const handle = async (line: string) => {
-    let msg: unknown;
-    try { msg = JSON.parse(line); } catch { await error(null, -32700, "Parse error"); return; }
-    if (!plain(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") { await error(null, -32600, "Invalid request"); return; }
-    if (!Object.hasOwn(msg, "id")) {
-      if (msg.method === "notifications/initialized" && phase === "initializing") phase = "ready";
-      return;
-    }
-    const id = msg.id;
-    if (!(typeof id === "string" && id.length <= 200 || typeof id === "number" && Number.isSafeInteger(id))) { await error(null, -32600, "Invalid request id"); return; }
-    if (msg.method === "ping") { await send({ jsonrpc: "2.0", id, result: {} }); return; }
-    if (msg.method === "initialize") {
-      if (phase !== "new" || !plain(msg.params) || typeof msg.params.protocolVersion !== "string") { await error(id, -32602, "Invalid initialization"); return; }
-      phase = "initializing";
-      await send({ jsonrpc: "2.0", id, result: { protocolVersion: PROTOCOLS.includes(msg.params.protocolVersion) ? msg.params.protocolVersion : PROTOCOLS[0],
-        capabilities: { tools: { listChanged: false } }, serverInfo: { name: "adec", version: VERSION } } });
-      return;
-    }
-    if (phase !== "ready") { await error(id, -32002, "Initialize the session first"); return; }
-    if (msg.method === "tools/list") { await send({ jsonrpc: "2.0", id, result: { tools: TOOLS } }); return; }
-    if (msg.method !== "tools/call") { await error(id, -32601, "Method not found"); return; }
-    const params = msg.params;
-    if (!plain(params) || typeof params.name !== "string" || (params.arguments !== undefined && !plain(params.arguments))) { await error(id, -32602, "Invalid tool call"); return; }
-    const handler = Object.hasOwn(tools, params.name) ? tools[params.name] : undefined;
-    if (!handler) { await error(id, -32602, "unknown tool; see tools/list"); return; }
-    let result: unknown;
-    try { result = { content: [{ type: "text", text: JSON.stringify(await handler((params.arguments ?? {}) as Record<string, unknown>)) }] }; }
-    catch (failure) {
-      // Usage errors carry the CLI's message (field and fix, never content); anything else is named by class only.
-      const text = failure instanceof UsageError ? failure.message : `unexpected error (${failure instanceof Error ? failure.name : "unknown"})`;
-      result = { isError: true, content: [{ type: "text", text }] };
-    }
-    await send({ jsonrpc: "2.0", id, result });
-  };
-  let pending = "", overflow = false;
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const consume = async (chunk: string) => {
-    let start = 0;
-    for (;;) {
-      const newline = chunk.indexOf("\n", start), part = chunk.slice(start, newline < 0 ? undefined : newline);
-      if (!overflow) {
-        if (Buffer.byteLength(pending) + Buffer.byteLength(part) > FRAME_BYTES) { overflow = true; pending = ""; }
-        else pending += part;
-      }
-      if (newline < 0) return;
-      if (overflow) await error(null, -32600, `Request exceeds the ${FRAME_BYTES}-byte frame bound`);
-      else if (pending.trim()) await handle(pending);
-      pending = ""; overflow = false; start = newline + 1;
-    }
-  };
-  try {
-    for await (const chunk of input) await consume(typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true }));
-  } catch { await error(null, -32700, "Invalid UTF-8 input"); return; }
-  // The final flush can throw too: a truncated multibyte sequence at EOF.
-  let tail: string;
-  try { tail = decoder.decode(); } catch { await error(null, -32700, "Invalid UTF-8 input"); return; }
-  await consume(tail);
-  if (pending.trim() || overflow) await error(null, -32700, "Incomplete request at EOF");
+export async function serveMcp(home: string, input?: Readable, output?: Writable): Promise<void> {
+  await serve({ ...serveOptions(home), ...(input ? { input } : {}), ...(output ? { output } : {}) });
 }

@@ -10,7 +10,7 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const deps: Record<string, string> = pkg.dependencies ?? {};
 const EXACT = /^\d+\.\d+\.\d+$/;
 const allowed = new Set(Object.keys(deps).filter(name => name.startsWith("@staix/") && EXACT.test(deps[name]!)));
-const ONLY_IN: Record<string, string> = { "@staix/cli-output": join(root, "src", "output.ts") };
+const ONLY_IN: Record<string, string> = { "@staix/cli-output": join(root, "src", "output.ts"), "@staix/mcp-stdio": join(root, "src", "mcp.ts") };
 const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
 const errors: string[] = [];
 function inspect(dir: string) {

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ResultTooLarge, runTranscripts, type Tool, type TranscriptCase, type TranscriptResult } from "@staix/mcp-stdio";
 import { main } from "../src/cli.ts";
+import { FRAME_BYTES, serveOptions } from "../src/mcp.ts";
 import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
 const KEY = "SENTINEL-KEY-5d0b";
@@ -89,8 +91,10 @@ test("AC8: an HTTP error echoing the key never reaches MCP output", async () => 
     expect(echo.seen).toHaveLength(1);
     expect(JSON.parse(r.find(m => m.id === 2).result.content[0].text)).toMatchObject({ abstain: true, reason: "http" });
     expect(r.find(m => m.id === 3).error.code).toBe(-32602);
-    expect(r.find(m => m.id === 4).result.isError).toBe(true);
-    for (const secret of [KEY, "TOOL_SENTINEL", "ARG_SENTINEL"]) expect(JSON.stringify(r)).not.toContain(secret);
+    // Unknown arguments are refused by the core's schema check before the handler (#13), without echoing the name.
+    expect(r.find(m => m.id === 4).error.code).toBe(-32602);
+    // Since #13 the core names an unknown argument (a field name, never a value; accepted with ask-object/route-object).
+    for (const secret of [KEY, "TOOL_SENTINEL"]) expect(JSON.stringify(r)).not.toContain(secret);
   } finally { echo.stop(); }
 });
 
@@ -162,7 +166,56 @@ test("#18: advertised schemas name every nested field; valid calls pass them and
     expect(JSON.parse(by.get(4).result.content[0].text)).toHaveProperty("alias");
     for (const [i, [name, a]] of bad.entries()) {
       expect(refusal(schema(name), a)).toEndWith("extra");
-      expect(by.get(10 + i).result.isError).toBe(true);
+      // #13 agent-decide-ask-object / -route-object: the core refuses the unknown nested field with -32602.
+      expect(by.get(10 + i).error.code).toBe(-32602);
     }
   } finally { ok.stop(); }
+});
+
+const FIXTURES = join(import.meta.dir, "..", "node_modules", "@staix", "mcp-stdio", "fixtures", "v1");
+const cases = (file: string): (TranscriptCase & { tools?: Tool[]; frameBytes?: number; handlerNames?: string[] })[] =>
+  readFileSync(join(FIXTURES, file), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
+
+test("#13: package transcripts core, agent-decide and agent-decide-protocol pass against adec's options", async () => {
+  const home = join(tempDir(), "nonexistent");
+  const base = { ...serveOptions(home), version: "0.0.0" };
+  // core.jsonl exercises the core itself with its recorded fixture server (echo/fail/named/large, 512-byte frame, 180-byte
+  // echo bound); adec's own table and options go through runConformance and the agent-decide recordings.
+  const schema = { type: "object", properties: { text: { type: "string" } }, additionalProperties: false } as const;
+  class Named extends Error {}
+  const core = await runTranscripts(cases("core.jsonl"), {
+    name: "fixture", version: "1", tools: ["echo", "fail", "named", "large"].map(name => ({ name, description: name, inputSchema: schema })),
+    handlers: { echo: a => a, fail: () => { throw new Error("fixture failure"); }, named: () => { throw new Named(); }, large: () => "x".repeat(1024) },
+    limits: { frameBytes: 512, resultBytes: 256, toolFrameBytes: name => (name === "echo" ? 180 : undefined) },
+    failureText: e => (e instanceof Named ? "named failure" : e instanceof ResultTooLarge ? "too large" : undefined),
+  });
+  const conformance = await runTranscripts(base);
+  const own: TranscriptResult[] = [];
+  for (const file of ["agent-decide.jsonl", "agent-decide-protocol.jsonl"]) for (const c of cases(file)) {
+    // The recordings predate closed nested schemas; 0.4.0 refuses a bare nested object at start, and its expected output
+    // (agent-decide-list-meta packageOutput) lists them closed, so close them as the package does.
+    const close = (t: Tool): Tool => ({ ...t, inputSchema: { ...t.inputSchema, properties: Object.fromEntries(Object.entries((t.inputSchema.properties ?? {}) as Record<string, any>)
+      .map(([k, v]) => [k, v.type === "object" && !("properties" in v) && !("additionalProperties" in v) ? { ...v, additionalProperties: false } : v])) } });
+    const recorded = c.tools ? c.tools.map(close) : base.tools;
+    const handlers = c.handlerNames ? Object.fromEntries(c.handlerNames.map(n => [n, base.handlers[n]!])) : base.handlers;
+    own.push(...await runTranscripts([c], { ...base, tools: recorded, handlers, limits: { ...base.limits, frameBytes: c.frameBytes ?? FRAME_BYTES } }));
+  }
+  expect(own).toHaveLength(12);
+  expect(core).toHaveLength(11);
+  for (const r of [...core, ...conformance, ...own]) expect({ id: r.id, actual: r.actual }).toEqual({ id: r.id, actual: r.expected });
+});
+
+test("#13: adec keeps its own limits on the core: 1 MiB frame, a 200000-char state and unbounded results", async () => {
+  expect(serveOptions(tempDir()).limits).toEqual({ frameBytes: 1024 * 1024, defaultStringLength: 1024 * 1024, resultBytes: Infinity });
+  const home = tempDir();
+  const r = await session(home, [
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    // Passes the schema (the core's 65536 default would refuse it with -32602) and reaches the handler: no config yet.
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "adec_ask", arguments: { question, state: "s".repeat(200_000) } } },
+  ]);
+  const answer = r.find(m => m.id === 2);
+  expect(answer.error).toBeUndefined();
+  expect(answer.result.isError).toBe(true);
+  expect(answer.result.content[0].text).toStartWith("configuration:");
 });

@@ -6,6 +6,7 @@
 - `src/index.ts` exports entry points only, by name (no `export *`). Every exported entry point re-validates what it receives through the same `parse*`/`check*` function the CLI uses (`parseQuestion`, `parseRow`, `checkProvider`, `parseMinMargin`); a TypeScript type is not validation. Add new public inputs to the table in `test/public-api.test.ts`.
 - `src/commands-table.ts` is the single CLI source; the CLI reads usage and options from it. Add a command there first.
 - Verify with `bun install --frozen-lockfile && bun run check`. Passing output ends with `boundary: ok`, `0 fail` and the package dry-run listing.
+- PR CI runs Ubuntu only. Add the `ci:macos` label to a PR that changes platform-specific code (paths, processes, signals, file system, shell); main pushes always run macOS too.
 - Tests never touch the network: provider tests use fake servers on loopback (`Bun.serve`).
 - Never write a provider key, request body, state text, instructions or option descriptions to the shadow log, errors or command output. Errors name the provider, the cause class and the HTTP status only.
 - A decision is a proposal. Never add a path that executes, applies or auto-enforces a decision, or that decides PII screening, task assignment, "whether to" escalate, review feedback or approvals.

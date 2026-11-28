@@ -1,7 +1,7 @@
 import { lstat, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { appendFit, calibrate, loadFits, modelsReport, parseTargetAccuracy } from "./calibrate.ts";
-import { COMMANDS, type CommandSpec } from "./commands-table.ts";
+import { COMMANDS, GLOBAL_FLAGS, GROUPS, type CommandSpec } from "./commands-table.ts";
 import { adecHome, loadConfig, selectProvider } from "./config.ts";
 import { parseMinMargin, parseQuestion, UsageError } from "./contract.ts";
 import { decide } from "./decide.ts";
@@ -10,7 +10,7 @@ import { readJsonBounded, readStdinBounded, readTextBounded } from "./io.ts";
 import { serveMcp } from "./mcp.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
-import { errorText, helpCommand, helpOverview, outputPolicy, text, type OutputPolicy, type Terminal } from "./output.ts";
+import { errorText, helpCommand, helpOverview, outputPolicy, text, usageErrorText, type OutputPolicy, type Terminal } from "./output.ts";
 import { serve } from "./serve.ts";
 import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
@@ -22,59 +22,77 @@ export interface Io { out: (s: string) => void; err: (s: string) => void; env: R
 const defaultIo: Io = { out: s => console.log(s), err: s => console.error(s), env: process.env,
   terminal: { out: !!process.stdout.isTTY, err: !!process.stderr.isTTY, ...(process.stdout.columns ? { columns: process.stdout.columns } : {}) } };
 
-const HELP_FOOTER = "Run 'adec help <command>' for its options. Configuration: $ADEC_HOME/config.json (default ~/.adec).";
-
-/** Remove the global `--color=X` / `--color X` before command parsing; a second one is a usage error. */
-function colorFlag(argv: string[]): { argv: string[]; flag: string | undefined } {
-  const rest: string[] = [];
-  let flag: string | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    let v: string | undefined;
-    if (a.startsWith("--color=")) v = a.slice("--color=".length);
-    else if (a === "--color") { v = argv[++i]; if (v === undefined) throw new UsageError("--color needs a value: auto, always or never"); }
-    else { rest.push(a); continue; }
-    if (flag !== undefined) throw new UsageError("--color given twice");
-    flag = v;
-  }
-  return { argv: rest, flag };
+/** A usage error about one command: printed with that command's usage and a pointer to its help. */
+export class CommandUsageError extends UsageError {
+  constructor(message: string, readonly spec: CommandSpec | undefined) { super(message); }
 }
 
-interface Parsed { spec: CommandSpec; positional: string[]; values: Record<string, string>; flags: Set<string> }
+const COLOR_VALUES = ["auto", "always", "never"];
 
-export function parseArgs(argv: string[]): Parsed {
+interface Parsed { spec: CommandSpec; positional: string[]; values: Record<string, string>; flags: Set<string> }
+export type Invocation = { color: string | undefined } & ({ kind: "run"; parsed: Parsed } | { kind: "help"; spec: CommandSpec | undefined; exit: 0 | 2 });
+
+/** `--color` and `--help`/`-h` are global options: accepted before the command or in any option position, never as another option's value. */
+export function parseArgs(argv: string[]): Invocation {
+  let color: string | undefined, i = 0;
+  const takeColor = (a: string, next: () => string | undefined, spec?: CommandSpec): boolean => {
+    let v: string | undefined;
+    if (a.startsWith("--color=")) v = a.slice("--color=".length);
+    else if (a === "--color") { v = next(); if (v === undefined) throw new CommandUsageError("--color needs a value: auto, always or never", spec); }
+    else return false;
+    if (color !== undefined) throw new CommandUsageError("--color given twice", spec);
+    if (!COLOR_VALUES.includes(v)) throw new CommandUsageError("--color: give auto, always or never", spec);
+    color = v;
+    return true;
+  };
+  while (i < argv.length && takeColor(argv[i]!, () => argv[++i])) i++;
+  const words = argv.slice(i);
+  if (!words.length) return { color, kind: "help", spec: undefined, exit: 2 };
+  if (words[0] === "help" || words[0] === "--help" || words[0] === "-h") {
+    const rest: string[] = [];
+    for (let j = 1; j < words.length; j++) if (!takeColor(words[j]!, () => words[++j])) rest.push(words[j]!);
+    const topic = rest.join(" "), spec = COMMANDS.find(c => c.name === topic);
+    if (topic && !spec) throw new CommandUsageError(`help: unknown command ${JSON.stringify(topic)}`, undefined);
+    return { color, kind: "help", spec, exit: 0 };
+  }
   const spec = [...COMMANDS].sort((a, b) => b.name.split(" ").length - a.name.split(" ").length)
-    .find(c => c.name.split(" ").every((w, i) => argv[i] === w));
-  if (!spec) throw new UsageError(argv.length ? `unknown command ${JSON.stringify(argv.slice(0, 2).join(" "))}; run adec help` : "no command; run adec help");
-  const rest = argv.slice(spec.name.split(" ").length);
+    .find(c => c.name.split(" ").every((w, k) => words[k] === w));
+  if (!spec) throw new CommandUsageError(`unknown command ${JSON.stringify(words.slice(0, 2).join(" "))}`, undefined);
+  const rest = words.slice(spec.name.split(" ").length);
   const positional: string[] = [], values: Record<string, string> = {}, flags = new Set<string>();
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
+  let help = false;
+  for (let k = 0; k < rest.length; k++) {
+    const a = rest[k]!;
+    if (a === "--help" || a === "-h") { help = true; continue; }
+    if (takeColor(a, () => rest[++k], spec)) continue;
     if (!a.startsWith("--")) { positional.push(a); continue; }
     const kind = spec.options[a];
-    if (!kind) throw new UsageError(`${spec.name}: unknown option ${a}; usage: adec ${spec.usage}`);
+    if (!kind) throw new CommandUsageError(`${spec.name}: unknown option ${a}`, spec);
     if (kind === "flag") { flags.add(a); continue; }
-    const v = rest[++i];
-    if (v === undefined) throw new UsageError(`${spec.name}: ${a} needs a value; usage: adec ${spec.usage}`);
-    if (a in values) throw new UsageError(`${spec.name}: ${a} given twice`);
+    const v = rest[++k];
+    if (v === undefined) throw new CommandUsageError(`${spec.name}: ${a} needs a value`, spec);
+    if (a in values) throw new CommandUsageError(`${spec.name}: ${a} given twice`, spec);
     values[a] = v;
   }
-  return { spec, positional, values, flags };
+  if (help) return { color, kind: "help", spec, exit: 0 };
+  return { color, kind: "run", parsed: { spec, positional, values, flags } };
 }
 
 function need(p: Parsed, option: string): string {
   const v = p.values[option];
-  if (v === undefined) throw new UsageError(`${p.spec.name}: ${option} is required; usage: adec ${p.spec.usage}`);
+  if (v === undefined) throw new CommandUsageError(`${p.spec.name}: ${option} is required`, p.spec);
   return v;
 }
 
 function noPositional(p: Parsed, count = 0) {
-  if (p.positional.length !== count) throw new UsageError(`${p.spec.name}: expected ${count} argument(s); usage: adec ${p.spec.usage}`);
+  if (p.positional.length === count) return;
+  const want = count === 0 ? "takes no arguments" : `takes ${count} arguments`;
+  throw new CommandUsageError(`${p.spec.name}: ${want}, got ${p.positional.length}`, p.spec);
 }
 
 async function state(p: Parsed): Promise<string> {
   const inline = p.values["--state"], file = p.values["--state-file"];
-  if ((inline === undefined) === (file === undefined)) throw new UsageError("ask: give exactly one of --state TEXT, --state-file FILE or --state -");
+  if ((inline === undefined) === (file === undefined)) throw new CommandUsageError("ask: give exactly one of --state <text>, --state-file <file> or --state -", COMMANDS.find(c => c.name === "ask"));
   if (file !== undefined) return readTextBounded(file, STATE_BYTES, "state file");
   return inline === "-" ? readStdinBounded(STATE_BYTES, "state") : inline!;
 }
@@ -283,23 +301,22 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
 
 export async function main(argv: string[], io: Io = defaultIo): Promise<number> {
   const terminal = io.terminal ?? { out: false, err: false };
-  // Until --color is known, errors use the environment's decision (auto).
+  // Until --color is parsed, output uses the environment's decision (auto).
   let policy = outputPolicy(undefined, io.env, terminal) as OutputPolicy;
   try {
-    const color = colorFlag(argv);
-    const resolved = outputPolicy(color.flag, io.env, terminal);
-    if (resolved instanceof Error) throw new UsageError("--color: give auto, always or never");
-    policy = resolved;
-    argv = color.argv;
-    if (!argv.length || argv[0] === "help" || argv[0] === "--help" || argv[0] === "-h") {
-      const topic = argv.slice(1).join(" "), spec = COMMANDS.find(c => c.name === topic);
-      if (topic && !spec) throw new UsageError(`help: unknown command ${JSON.stringify(topic)}; run adec help`);
-      io.out(spec ? helpCommand(spec, policy) : helpOverview(COMMANDS, HELP_FOOTER, policy));
-      return argv.length ? EXIT.ok : EXIT.usage;
+    const call = parseArgs(argv);
+    policy = outputPolicy(call.color, io.env, terminal) as OutputPolicy;
+    if (call.kind === "help") {
+      io.out(call.spec ? helpCommand(call.spec, GLOBAL_FLAGS, policy) : helpOverview(COMMANDS, GROUPS, policy));
+      return call.exit;
     }
-    return await run(parseArgs(argv), io, policy);
+    return await run(call.parsed, io, policy);
   } catch (e) {
-    if (e instanceof UsageError) { io.err(errorText(e.message, policy)); return EXIT.usage; }
+    if (e instanceof UsageError) {
+      const spec = e instanceof CommandUsageError ? e.spec : undefined;
+      io.err(usageErrorText(e.message, e instanceof CommandUsageError ? (spec ? { usage: spec.usage, help: spec.name } : {}) : undefined, policy));
+      return EXIT.usage;
+    }
     io.err(errorText(`unexpected error (${e instanceof Error ? e.name : "unknown"}); rerun with the same arguments and report the command if it repeats`, policy));
     return EXIT.error;
   }

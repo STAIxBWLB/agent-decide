@@ -191,3 +191,78 @@ test("rows-out exclusive creation preserves a destination created during evaluat
     expect(fake.seen).toHaveLength(1);
   } finally { fake.stop(); }
 });
+
+const commandOf = (example: string) => example.replace(/^.*\| /, "").split(" ").slice(1);
+
+test("#14 T4 help lint: summaries, flag descriptions, examples, width", async () => {
+  const { GLOBAL_FLAGS, GROUPS } = await import("../src/commands-table.ts");
+  const { parseArgs } = await import("../src/cli.ts");
+  for (const c of COMMANDS) {
+    const at = c.name;
+    expect({ at, ok: /^[a-z][\x20-\x7e]*[^.\s]$/.test(c.summary) && c.summary.length <= 60 }).toEqual({ at, ok: true });
+    expect({ at, ok: !/exit \d|\/v1\/|never keys/.test(c.summary) }).toEqual({ at, ok: true });
+    expect({ at, group: GROUPS.includes(c.group) }).toEqual({ at, group: true });
+    // Every option has a description and every description names an option.
+    expect({ at, keys: Object.keys(c.flags).sort() }).toEqual({ at, keys: Object.keys(c.options).sort() });
+    for (const [f, d] of Object.entries(c.flags)) expect({ at, f, ok: d.length > 0 && d.length <= 46 }).toEqual({ at, f, ok: true });
+    // Every option appears in the usage, and the notation is <required>, [optional], a|b.
+    for (const f of Object.keys(c.options)) expect({ at, f, inUsage: c.usage.includes(f) }).toEqual({ at, f, inUsage: true });
+    expect({ at, oldNotation: /\b(FILE|TEXT|NAME|N|X|A B)\b/.test(c.usage) }).toEqual({ at, oldNotation: false });
+    const takesArgs = Object.values(c.options).includes("value") || /<[a-z]+>/.test(c.usage.replace(/--[a-z-]+ <[^>]+>/g, ""));
+    if (takesArgs) expect({ at, examples: c.examples.length >= 1 && c.examples.length <= 2 }).toEqual({ at, examples: true });
+    for (const e of c.examples) {
+      expect({ at, e, prefix: e.replace(/^.*\| /, "").startsWith(`adec ${c.name}`) }).toEqual({ at, e, prefix: true });
+      const call = parseArgs(commandOf(e));
+      expect({ at, e, kind: call.kind, name: call.kind === "run" ? call.parsed.spec.name : "" }).toEqual({ at, e, kind: "run", name: c.name });
+    }
+  }
+  for (const d of Object.values(GLOBAL_FLAGS)) expect(d.length).toBeLessThanOrEqual(46);
+  // No help line over 80 columns.
+  for (const argv of [["help"], ...COMMANDS.map(c => ["help", ...c.name.split(" ")])]) {
+    const s = setup("http://127.0.0.1:9");
+    expect(await main(argv, s.io)).toBe(EXIT.ok);
+    for (const line of s.out.join("\n").split("\n")) expect({ argv: argv.join(" "), width: Bun.stringWidth(line) <= 80 }).toEqual({ argv: argv.join(" "), width: true });
+  }
+});
+
+test("#14 AC2/AC6: help <command>, <command> --help and -h print the command help and exit 0", async () => {
+  for (const c of COMMANDS) {
+    const outs: string[] = [];
+    for (const argv of [["help", ...c.name.split(" ")], [...c.name.split(" "), "--help"], [...c.name.split(" "), "-h"], ["--color=never", ...c.name.split(" "), "-h"]]) {
+      const s = setup("http://127.0.0.1:9");
+      expect({ argv: argv.join(" "), code: await main(argv, s.io) }).toEqual({ argv: argv.join(" "), code: EXIT.ok });
+      expect(s.err).toEqual([]);
+      outs.push(s.out.join("\n"));
+    }
+    expect(new Set(outs).size).toBe(1);
+    expect(outs[0]).toStartWith(`Usage\n  adec ${c.name}`);
+    expect(outs[0]).toContain(`Description\n  ${c.summary}`);
+  }
+  for (const argv of [["help"], ["--help"], ["-h"]]) { const s = setup("http://127.0.0.1:9"); expect(await main(argv, s.io)).toBe(EXIT.ok); }
+  const none = setup("http://127.0.0.1:9");
+  expect(await main([], none.io)).toBe(EXIT.usage);
+  expect(none.out.join("\n")).toContain("Decide\n");
+});
+
+test("#14 T2 usage errors: message, then Usage and the help pointer on their own lines", async () => {
+  const s = setup("http://127.0.0.1:9");
+  expect(await main(["ask", "--question"], s.io)).toBe(EXIT.usage);
+  const lines = s.err.at(-1)!.split("\n");
+  expect(lines[0]).toBe("adec: ask: --question needs a value");
+  expect(lines[1]).toStartWith("Usage: adec ask --question <file>");
+  expect(lines.at(-1)).toBe("Run 'adec help ask' for details.");
+  for (const line of lines) expect(Bun.stringWidth(line)).toBeLessThanOrEqual(80);
+  expect(await main(["providers", "x"], s.io)).toBe(EXIT.usage);
+  expect(s.err.at(-1)!.split("\n")[0]).toBe("adec: providers: takes no arguments, got 1");
+  expect(await main(["nope"], s.io)).toBe(EXIT.usage);
+  expect(s.err.at(-1)).toBe("adec: unknown command \"nope\"\nRun 'adec help' for details.");
+  // --color is global but never steals another option's value.
+  expect(await main(["ask", "--question", s.q, "--state", "--color=never", "--provider", "nope"], s.io)).toBe(EXIT.usage);
+  expect(s.err.at(-1)).toStartWith("adec: provider: unknown provider");
+});
+
+test("#14 T2 README command list matches COMMANDS", () => {
+  const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8");
+  const listed = [...readme.matchAll(/^- `adec ([^`]+)`:/gm)].map(m => m[1]);
+  expect(listed.sort()).toEqual(COMMANDS.map(c => c.usage).sort());
+});

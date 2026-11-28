@@ -34,20 +34,20 @@ test("conformance 1: golden help with color off and with --color=always", async 
   const off = await run(["help"]);
   expect(off.code).toBe(EXIT.ok);
   expect(off.out.split("\n").slice(0, 5)).toEqual([
-    "adec <command> [--color=auto|always|never]",
+    "Usage: adec <command> [<args>] [--color=auto|always|never]",
     "",
-    "Commands",
-    "  ask            ask one choice question; exit 0 decided, 3 abstained",
-    "  eval           replay a labelled JSONL set; writes no shadow records",
+    "Decide",
+    "  ask    ask one choice question",
+    "  route  choose a model alias and effort from a policy",
   ]);
   const on = await run(["help", "--color=always"]);
-  expect(on.out.split("\n")[0]).toBe("\x1b[1;34madec <command> [--color=auto|always|never]\x1b[0m");
-  expect(on.out.split("\n")[2]).toBe("\x1b[1;35mCommands\x1b[0m");
-  expect(on.out).toContain("  \x1b[34mask          \x1b[0m  ask one");
+  expect(on.out.split("\n")[0]).toBe("\x1b[1;34mUsage: adec <command> [<args>] [--color=auto|always|never]\x1b[0m");
+  expect(on.out.split("\n")[2]).toBe("\x1b[1;35mDecide\x1b[0m");
+  expect(on.out).toContain("  \x1b[34mask  \x1b[0m  ask one");
   expect(on.out.replace(/\x1b\[[0-9;]*m/g, "")).toBe(off.out);
   const one = await run(["help", "ask"]);
   expect(one.out.split("\n")[0]).toBe("Usage");
-  expect(one.out).toContain("adec ask --question FILE");
+  expect(one.out).toContain("adec ask --question <file>");
 });
 
 test("conformance 2: NO_COLOR with auto and --json emit no ESC; FORCE_COLOR on a pipe emits color", async () => {
@@ -79,7 +79,7 @@ test("conformance 4: failing and usage exits keep adec: on stderr", async () => 
   expect((await run([])).code).toBe(EXIT.usage);
   expect((await run(["help", "nope"])).code).toBe(EXIT.usage);
   const color = await run(["providers", "--color=sometimes"]);
-  expect([color.code, color.err]).toEqual([EXIT.usage, "adec: --color: give auto, always or never"]);
+  expect([color.code, color.err.split("\n")[0]]).toEqual([EXIT.usage, "adec: --color: give auto, always or never"]);
   expect((await run(["providers", "--color=never", "--color=always"])).code).toBe(EXIT.usage);
   const home = tempDir();
   const missing = await run(["providers"], { ADEC_HOME: join(home, "nope") });

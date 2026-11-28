@@ -1,0 +1,7 @@
+ adec providers  2 configured
+
+▸ Providers (2)
+      NAME   KIND       MODEL                    PLACE     ENDPOINT
+  *   local  systemone  qwen3-8b                 on-prem   http://127.0.0.1:8080
+      cloud  logits     gpt-4.1-mini-2025-04-14  off-prem  https://a...mpletions
+  * default provider

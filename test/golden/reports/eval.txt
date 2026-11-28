@@ -1,0 +1,32 @@
+ adec evaluation  ahub.triage.v1  local/qwen3-8b 2026-11
+
+▸ Rows
+  rows:      40
+  answered:  32
+  skipped:   2
+
+▸ Metrics
+  accuracy:  0.813
+  coverage:  0.900
+  macro-F1:  0.790
+  ECE:       0.071
+  Brier:     0.290
+
+▸ Latency
+  p50:  310 ms
+  p95:  820 ms
+
+▸ Abstained (6)
+  low_margin:  4
+  http:        2
+
+▸ Flip
+  rows:           38
+  both answered:  30
+  agreed:         27
+  agreement:      0.711
+
+▸ Slices (2)
+  TAG              N   ANSWERED  ACCURACY  COVERAGE  MACRO-F1  ECE    BRIER
+  ko               20  16        0.813     0.900     0.790     0.071  0.290
+  a-rather-lon...  4   4         1.000     0.900     0.790     0.071  0.290

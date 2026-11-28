@@ -1,0 +1,19 @@
+ adec calibrate  ahub.triage.v1  local/qwen3-8b  preview
+
+▸ Fit
+  rows:             200
+  temperature:      1.578
+  min margin:       0.485
+  target accuracy:  0.90
+
+▸ Held-out (54 rows)
+  METRIC     RAW    CALIBRATED
+  accuracy   0.796  0.810
+  coverage   0.900  0.900
+  selective  0.880  0.880
+  ECE        0.050  0.050
+  Brier      0.300  0.300
+
+▸ Next
+  Preview only; nothing was written. Save the fit with:
+    →  adec calibrate --question triage.json --set labelled.jsonl --confirm

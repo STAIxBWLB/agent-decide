@@ -1,0 +1,12 @@
+  ✓  fast low
+
+▸ Route
+  policy:    chat
+  reason:    ok
+  fallback:  no
+  rules:     pii
+  id:        9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d
+
+▸ Next
+  Record the outcome when the turn ends:
+    →  adec shadow label 9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d completed

@@ -1,0 +1,20 @@
+  ✓  saved the fit for ahub.triage.v1
+
+▸ Fit
+  rows:             200
+  temperature:      1.578
+  min margin:       none
+  target accuracy:  0.90
+  ⚠  no margin reaches the target accuracy: the question always abstains
+
+▸ Held-out (54 rows)
+  METRIC     RAW    CALIBRATED
+  accuracy   0.796  0.810
+  coverage   0.900  0.900
+  selective  0.880  0.880
+  ECE        0.050  0.050
+  Brier      0.300  0.300
+
+▸ Next
+  adec ask and adec mcp apply it from the next call; a running adec serve
+  reloads it on SIGHUP.

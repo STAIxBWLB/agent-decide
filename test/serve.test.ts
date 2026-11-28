@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { UsageError } from "../src/contract.ts";
-import { serve } from "../src/serve.ts";
+import { serve, VERSION } from "../src/serve.ts";
 import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
 const KEY = "SENTINEL-KEY-9c1e";
@@ -127,4 +127,17 @@ test("adec serve: signal handlers are in place when the listening line appears",
     proc.kill(sig);
     expect(await Promise.race([proc.exited, Bun.sleep(3000).then(() => { proc.kill("SIGKILL"); return "hung"; })])).toBe(0);
   }
+});
+
+test("#14 T3: the startup line carries version and pid, stays one line under a narrow COLUMNS; a refused reload is a warning", async () => {
+  const dir = home("http://127.0.0.1:9");
+  const proc = Bun.spawn(["bun", join(import.meta.dir, "..", "bin", "adec.js"), "serve", "--port", "0"], { env: { ...process.env, ADEC_HOME: dir, COLUMNS: "20" }, stdout: "pipe", stderr: "pipe" });
+  try {
+    const first = new TextDecoder().decode((await proc.stdout.getReader().read()).value);
+    expect(first).toMatch(new RegExp(`^adec serve ${VERSION.replace(/\./g, "\\.")}: listening on http://127\\.0\\.0\\.1:\\d+ \\(pid ${proc.pid}; SIGHUP reloads, SIGINT stops\\)\\n$`));
+  } finally { proc.kill("SIGTERM"); await proc.exited; }
+  const { warningText, outputPolicy } = await import("../src/output.ts");
+  const pipe = outputPolicy("never", { LANG: "en_US.UTF-8" }, { out: false, err: false }) as never, tty = outputPolicy("never", { LANG: "C" }, { out: true, err: true }) as never;
+  expect(warningText("reload refused, keeping the previous set", "unreadable files", pipe)).toBe("adec: warning: reload refused, keeping the previous set: unreadable files");
+  expect(warningText("reload refused, keeping the previous set", "unreadable files", tty)).toBe("!  adec: warning: reload refused, keeping the previous set: unreadable files");
 });

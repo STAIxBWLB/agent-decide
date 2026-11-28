@@ -1,0 +1,10 @@
+ adec shadow report  /home/u/.adec/shadow
+
+▸ Questions (1)
+  QUESTION        DECISIONS  LABELLED  AGREEMENT  ABSTAINED
+  ahub.triage.v1  120        80        0.850      9 low_margin, 1 http
+
+▸ Policies (1)
+  POLICY  ROUTES  FALLBACK  PINNED  LABELLED  BY REASON            OUTCOMES
+  chat    300     20        140     60        280 ok, 20 fallback  55 completed,
+                                                                   5 failed

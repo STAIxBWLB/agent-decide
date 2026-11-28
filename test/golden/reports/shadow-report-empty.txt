@@ -1,0 +1,3 @@
+ adec shadow report  /home/u/.adec/shadow
+  -  no decisions or routes yet
+  adec ask and adec route record here; see adec help ask.

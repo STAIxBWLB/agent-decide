@@ -1,0 +1,23 @@
+ adec eval compare  40 paired rows
+
+▸ Paired counts
+  both correct:  25
+  A only:        3
+  B only:        6
+  both wrong:    6
+
+▸ Accuracy
+  A:             0.700
+  B:             0.775
+  diff (B - A):  0.075
+  McNemar p:     0.507812
+  agreement:     0.850
+
+▸ Bootstrap
+  seed:          1
+  resamples:     2000
+  95% interval:  [-0.050, 0.200]
+
+▸ Slices (1)
+  TAG  N   ACCURACY A  ACCURACY B  DIFF
+  ko   20  0.700       0.800       0.100

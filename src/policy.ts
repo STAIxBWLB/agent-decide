@@ -38,7 +38,7 @@ export function parsePolicy(raw: unknown, config?: Config): Policy {
   if (typeof p.provider !== "string" || !PROVIDER.test(p.provider)) throw new UsageError(`${where}.provider: name a provider from config.json`);
   if (config !== undefined) {
     if (typeof config !== "object" || config === null || typeof config.providers !== "object" || config.providers === null) throw new UsageError("parsePolicy config: give the configuration returned by loadConfig or parseConfig");
-    if (!Object.hasOwn(config.providers, p.provider)) throw new UsageError(`${where}.provider: ${JSON.stringify(p.provider)} is not in config.json; see adec providers`);
+    if (!Object.hasOwn(config.providers, p.provider)) throw new UsageError(`${where}.provider: ${JSON.stringify(p.provider)} is not in config.json; see adec providers`, { next: "adec providers" });
     checkProvider(config.providers[p.provider]!);
   }
   if (typeof p.instructions !== "string" || !p.instructions.trim() || p.instructions.length > MAX_INSTRUCTIONS)

@@ -115,7 +115,7 @@ export function selectProvider(config: Config, name?: string): ProviderConfig {
   const chosen = name ?? config.default ?? (Object.keys(config.providers).length === 1 ? Object.keys(config.providers)[0] : undefined);
   // hasOwn: names such as "constructor" must not resolve to Object.prototype members.
   const provider = chosen !== undefined && Object.hasOwn(config.providers, chosen) ? config.providers[chosen] : undefined;
-  if (!provider) throw new UsageError(`provider: ${chosen === undefined ? "none selected" : `unknown provider${NAME.test(chosen) ? ` ${JSON.stringify(chosen)}` : ""}`}; pass --provider NAME or set "default" in config.json (see adec providers)`);
+  if (!provider) throw new UsageError(`provider: ${chosen === undefined ? "none selected" : `unknown provider${NAME.test(chosen) ? ` ${JSON.stringify(chosen)}` : ""}`}; pass --provider NAME or set "default" in config.json (see adec providers)`, { next: "adec providers" });
   return checkProvider(provider);
 }
 

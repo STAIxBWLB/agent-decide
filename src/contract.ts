@@ -33,7 +33,14 @@ export interface Decision {
 }
 
 /** A caller mistake (bad file, option or configuration): exit code 2. The message names the field and the fix. */
-export class UsageError extends Error {}
+/** A caller error. `next` is a complete command that fixes it (no placeholder); the CLI prints it as its own `→` line. */
+export class UsageError extends Error {
+  readonly next?: string;
+  constructor(message: string, options: { next?: string } = {}) {
+    super(message);
+    if (options.next !== undefined) this.next = options.next;
+  }
+}
 
 const QUESTION_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const OPTION_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;

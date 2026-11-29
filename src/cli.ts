@@ -303,7 +303,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
   } catch (e) {
     if (e instanceof UsageError) {
       const spec = e instanceof CommandUsageError ? e.spec : undefined;
-      io.err(usageErrorText(e.message, e instanceof CommandUsageError ? (spec ? { usage: spec.usage, help: spec.name } : {}) : undefined, policy));
+      io.err(usageErrorText(e.message, e instanceof CommandUsageError ? (spec ? { usage: spec.usage, help: spec.name } : {}) : undefined, policy, e.next));
       return EXIT.usage;
     }
     io.err(errorText(`unexpected error (${e instanceof Error ? e.name : "unknown"}); rerun with the same arguments and report the command if it repeats`, policy));

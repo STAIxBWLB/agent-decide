@@ -1,6 +1,6 @@
 /** The single source of the CLI surface: help text is rendered from it, the parser reads its options and the help lint checks it. */
-export type Group = "decide" | "evaluate" | "shadow log" | "registry" | "servers";
-export const GROUPS: readonly Group[] = ["decide", "evaluate", "shadow log", "registry", "servers"];
+export type Group = "decide" | "evaluate" | "shadow log" | "registry" | "servers" | "setup";
+export const GROUPS: readonly Group[] = ["decide", "evaluate", "shadow log", "registry", "servers", "setup"];
 
 export interface CommandSpec {
   name: string;
@@ -141,6 +141,15 @@ export const COMMANDS: readonly CommandSpec[] = [
     usage: "models [--json]",
     summary: "show pinned model versions and calibration status",
     options: json, flags: JSON_FLAG, examples: [],
+  },
+  {
+    name: "setup", group: "setup",
+    usage: "setup claude|codex|kimi|pi|qwen|jcode|opencode|gemini|agy|all|console [--apply|--undo] [--root <dir>] [--json]",
+    summary: "register adec mcp with a host or the console",
+    options: { "--apply": "flag", "--undo": "flag", "--root": "value", ...json },
+    flags: { "--apply": "write the entries and their receipts", "--undo": "restore what the receipts recorded", "--root": "absolute workspace directory (agy)", ...JSON_FLAG },
+    examples: ["adec setup claude", "adec setup console --apply"],
+    details: "Previews by default and writes nothing. Receipts go to ADEC_HOME/setup. all covers every host; agy needs --root and is skipped without it. console writes AGENTHUB_HOME/console/plugins/adec.json with the plugin's sha256. Exit 1 when any target is refused.",
   },
   {
     name: "serve", group: "servers",

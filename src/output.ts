@@ -250,6 +250,28 @@ export function predictText(count: number, path: string, policy: OutputPolicy): 
   return done(r.note(`Score them with adec score --rows ${path} and a labels file.`), policy);
 }
 
+export interface SetupView {
+  target: string; mode: "preview" | "apply" | "undo"; receiptDir: string;
+  items: readonly { target: string; change: string; file?: string; code?: string; reason?: string }[];
+}
+const SETUP_MARK: Record<string, "ok" | "warn" | "absent" | "fail" | "pending"> = {
+  add: "pending", replace: "pending", remove: "pending", unchanged: "absent", restored: "ok", removed: "ok", refused: "fail", skipped: "warn",
+};
+export function setupReportText(s: SetupView, policy: OutputPolicy): string {
+  const r = report(policy).header("adec", "setup", `${s.target} (${s.mode})`);
+  for (const i of s.items) {
+    const mark = s.mode === "apply" && (i.change === "add" || i.change === "replace" || i.change === "remove") ? "ok" : SETUP_MARK[i.change] ?? "unknown";
+    r.bullet(mark, `${i.target}: ${i.change}${i.code ? ` (${i.code})` : ""}`);
+    if (i.file) r.kv([["file", i.file]], 4);
+    if (i.reason) r.kv([["why", i.reason]], 4);
+  }
+  if (s.mode === "preview" && s.items.some(i => ["add", "replace", "remove"].includes(i.change))) {
+    r.section("Next").note("Nothing was written. Apply it with:").next(`adec setup ${s.target} --apply`);
+  }
+  if (s.mode === "apply") r.note(`Receipts in ${s.receiptDir}; undo with adec setup ${s.target} --undo.`);
+  return done(r, policy);
+}
+
 export interface ShadowView {
   questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreement: number | null }[];
   policies: readonly { policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number; labelled: number; outcomes: Record<string, number> }[];

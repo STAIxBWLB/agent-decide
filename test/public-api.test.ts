@@ -79,6 +79,11 @@ test("public entry points validate their inputs like the CLI, before any request
     ["parsePolicy config shape", async () => api.parsePolicy(policy, {} as never)],
     ["routeReport dir", () => api.routeReport("")],
     ["shadowReport dir", () => api.shadowReport("")],
+    ["setup target", () => api.setup({ target: "vim" as never, adecHome: tempDir() })],
+    ["setup adecHome", () => api.setup({ target: "claude", adecHome: "rel" })],
+    ["setup mode", () => api.setup({ target: "claude", adecHome: tempDir(), mode: "force" as never })],
+    ["setup options", () => api.setup({ target: "claude", adecHome: tempDir(), extra: 1 } as never)],
+    ["setup root", () => api.setup({ target: "agy", adecHome: tempDir(), root: "rel" })],
   ];
   try {
     for (const [name, run] of cases) {

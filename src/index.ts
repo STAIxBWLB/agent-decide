@@ -12,3 +12,4 @@ export { calibrate, loadFits, type Fit, type SplitMetrics } from "./calibrate.ts
 export { parsePolicy, type Candidate, type Pair, type Policy } from "./policy.ts";
 export { parseRouteRequest, route, type RouteDecision, type RouteReason, type RouteRequest, type RouteRule } from "./route.ts";
 export { serve, type ServeOptions, type ServerHandle } from "./serve.ts";
+export { setup, SETUP_TARGETS, type SetupItem, type SetupMode, type SetupOptions, type SetupReport, type SetupTarget } from "./setup.ts";

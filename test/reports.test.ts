@@ -126,7 +126,8 @@ test("conformance over every command: human output fits 80 columns, color on/off
       providers: () => ["providers"],
       models: () => ["models"],
     };
-    const exempt = new Set(["serve", "mcp"]); // long-running servers; serve's lines are tested in serve.test.ts, mcp stdout is the protocol
+    // setup writes host files; its human report is covered in test/setup.test.ts with a sandboxed HOME.
+    const exempt = new Set(["serve", "mcp", "setup"]); // long-running servers; serve's lines are tested in serve.test.ts, mcp stdout is the protocol
     for (const c of COMMANDS) expect({ c: c.name, covered: exempt.has(c.name) || c.name in argvs }).toEqual({ c: c.name, covered: true });
     for (const [name, argv] of Object.entries(argvs)) for (const [env, color] of [[{ LANG: "en_US.UTF-8" }, "never"], [{ LANG: "en_US.UTF-8" }, "always"], [{ LANG: "C" }, "never"]] as const) {
       const r = await askRun(env, color, argv());

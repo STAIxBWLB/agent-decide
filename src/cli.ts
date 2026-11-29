@@ -1,5 +1,5 @@
 import { lstat, open, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { appendFit, calibrate, loadFits, modelsReport, parseTargetAccuracy } from "./calibrate.ts";
 import { COMMANDS, GLOBAL_FLAGS, GROUPS, type CommandSpec } from "./commands-table.ts";
 import { adecHome, loadConfig, selectProvider } from "./config.ts";
@@ -11,10 +11,11 @@ import { serveMcp } from "./mcp.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import {
-  askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, modelsReportText, outputPolicy, predictText,
+  askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, modelsReportText, outputPolicy, predictText, setupReportText,
   providersReport, routeReportText, serveListening, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
 } from "./output.ts";
 import { serve, VERSION } from "./serve.ts";
+import { setup, type SetupTarget } from "./setup.ts";
 import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
 const QUESTION_BYTES = 64 * 1024, REQUEST_BYTES = 1024 * 1024, STATE_BYTES = 1024 * 1024, SET_BYTES = 64 * 1024 * 1024;
@@ -249,6 +250,14 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       io.out(serveListening(s.url, VERSION, process.pid));
       await stopped;
       return EXIT.ok;
+    }
+    case "setup": {
+      noPositional(p, 1);
+      if (p.flags.has("--apply") && p.flags.has("--undo")) throw new CommandUsageError("setup: give --apply or --undo, not both", p.spec);
+      const mode = p.flags.has("--apply") ? "apply" as const : p.flags.has("--undo") ? "undo" as const : "preview" as const;
+      const r = await setup({ target: p.positional[0] as SetupTarget, mode, adecHome: resolve(home), env: io.env, ...(p.values["--root"] === undefined ? {} : { root: p.values["--root"] }) });
+      show(r, () => setupReportText(r, policy));
+      return r.items.some(i => i.change === "refused") ? EXIT.error : EXIT.ok;
     }
     case "mcp": {
       noPositional(p);

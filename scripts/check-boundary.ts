@@ -36,6 +36,16 @@ function inspect(dir: string) {
   }
 }
 inspect(join(root, "src"));
+// Console panel modules run in the agent-console shell under strict CSP: no imports, no inline style, no HTML strings,
+// no eval, no URLs. They build everything through host.ui.
+const PANEL_FORBIDDEN: [RegExp, string][] = [
+  [/^\s*import\b|\bimport\s*\(/m, "an import"], [/\bstyle\b/, "a style"], [/innerHTML|outerHTML|insertAdjacentHTML/, "an HTML string"],
+  [/\beval\s*\(|new\s+Function\b/, "eval"], [/https?:\/\//, "a URL"], [/\bfetch\s*\(/, "a fetch"],
+];
+for (const name of readdirSync(join(root, "src", "ui")).filter(f => f.endsWith(".js"))) {
+  const text = readFileSync(join(root, "src", "ui", name), "utf8");
+  for (const [re, what] of PANEL_FORBIDDEN) if (re.test(text)) errors.push(`src/ui/${name}: ${what}; console panels use host.ui only`);
+}
 for (const [name, version] of Object.entries(deps)) if (!allowed.has(name)) errors.push(`runtime dependency ${name}@${version}: only exact-pinned @staix/* packages are allowed`);
 if (errors.length) { console.error(errors.join("\n")); process.exit(1); }
 console.log("boundary: ok");

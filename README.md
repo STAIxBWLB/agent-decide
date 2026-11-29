@@ -116,6 +116,10 @@ Caller mistakes are 400 with the usage message; decision failures are 200 with `
 
 `$ADEC_HOME/shadow/YYYY-MM.jsonl`, append-only, mode 0600. Each decision row holds the id, time, questionId, option ids, choice, margin, abstention and reason, provider, model, optional configured version, latency, label mass and the sha256 of the state. It never holds the state, the instructions or option descriptions. Route rows hold the policy, the pick, the reason and rules, pin and fallback flags, optional configured decider version, the context size and the sha256 of the turn id and the evidence. `adec shadow label` takes a route id with `completed`, `failed`, `retried` or `unknown`; `adec shadow report --json` returns `{ questions, policies }`.
 
+## Console plugin
+
+`@staix/agent-decide/ui-plugin` is an `@staix/agent-console` plugin (Contract API 1, checked by its conformance suite) over `ADEC_HOME`. Panels: Models (providers with version, `fitted`/`stale` fits, held-out ECE, Brier and selective accuracy against the target as bars) and Shadow (decisions per question with abstentions and agreement, routes per policy with fallback and pin rates, a margin spark). The console inbox lists the newest 50 unlabelled decisions and routes with a one-step label form (option ids and outcome words, or route outcome words); the answer goes through the `adec shadow label` checks, and the outcome records the sha256 of the console's verified `meta.identity`, never the identity itself. Labelling needs `action.meta`; a read-only console node refuses it before the plugin is called. The panel uses `host.ui` only, with no inline CSS or scripts, and the plugin reads only content-free files: no state, instructions, option descriptions, endpoints or keys. Registering it with the console is a later `adec setup console` (#19 T3).
+
 ## License
 
 MIT, STAIx Inc.

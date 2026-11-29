@@ -9,7 +9,8 @@ export interface DecisionRecord {
   choice: string | null; margin: number; abstain: boolean; reason: string;
   provider: string; model: string; version?: string; latencyMs: number; labelMass?: number; calibratedAt?: string; stateSha256: string;
 }
-export interface OutcomeRecord { v: 1; kind: "outcome"; id: string; at: string; label: string }
+/** identitySha256: sha256 of the verified console identity that labelled it (agent-console plugin only). */
+export interface OutcomeRecord { v: 1; kind: "outcome"; id: string; at: string; label: string; identitySha256?: string }
 /** Content-free route record: policy, pick, rules and numbers; hashes of the turn id and evidence, never their text. */
 export interface RouteRecord {
   v: 1; kind: "route"; id: string; at: string; policyId: string; turnIdSha256?: string; alias: string | null; effort: string | null;
@@ -70,6 +71,14 @@ export async function readRecords(dir: string): Promise<ShadowRecord[]> {
  * for a route, completed|failed|retried|unknown.
  */
 export async function labelOutcome(dir: string, id: string, label: string, at = new Date()): Promise<OutcomeRecord> {
+  return recordOutcome(dir, id, label, at);
+}
+
+/**
+ * labelOutcome with the sha256 of a verified actor identity (the console plugin passes acon's meta.identity).
+ * Internal: not exported from src/index.ts. The identity itself is never stored.
+ */
+export async function recordOutcome(dir: string, id: string, label: string, at = new Date(), identitySha256?: string): Promise<OutcomeRecord> {
   if (typeof dir !== "string" || !dir) throw new UsageError("shadow label: give the shadow directory");
   if (typeof id !== "string" || !ID.test(id)) throw new UsageError("shadow label: give the 32-hex id printed by adec ask or adec route");
   if (typeof label !== "string") throw new UsageError("shadow label: give the label as a string");
@@ -77,7 +86,8 @@ export async function labelOutcome(dir: string, id: string, label: string, at = 
   if (!record) throw new UsageError(`shadow label: no decision or route ${id} in the shadow log; check ADEC_HOME`);
   const allowed: readonly string[] = record.kind === "route" ? ROUTE_OUTCOME_WORDS : [...record.options, ...OUTCOME_WORDS];
   if (!OPTION_ID.test(label) || !allowed.includes(label)) throw new UsageError(`shadow label: use one of ${allowed.join(", ")}`);
-  const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label };
+  if (identitySha256 !== undefined && !/^[0-9a-f]{64}$/.test(identitySha256)) throw new UsageError("shadow label: the actor identity hash must be 64 hex characters");
+  const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label, ...(identitySha256 === undefined ? {} : { identitySha256 }) };
   await append(dir, at, row);
   return row;
 }

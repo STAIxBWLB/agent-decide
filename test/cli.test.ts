@@ -266,3 +266,40 @@ test("#14 T2 README command list matches COMMANDS", () => {
   const listed = [...readme.matchAll(/^- `adec ([^`]+)`:/gm)].map(m => m[1]);
   expect(listed.sort()).toEqual(COMMANDS.map(c => c.usage).sort());
 });
+
+test("#29: a known next command is its own arrow line; the library message is unchanged", async () => {
+  const { selectProvider, parseConfig } = await import("../src/config.ts");
+  const { parsePolicy } = await import("../src/policy.ts");
+  const { UsageError } = await import("../src/contract.ts");
+  const config = parseConfig({ providers: { a: { kind: "systemone", endpoint: "http://127.0.0.1:9", model: "m-1", onPrem: true }, b: { kind: "systemone", endpoint: "http://127.0.0.1:9", model: "m-1", onPrem: true } } });
+  const caught = (f: () => unknown) => { try { f(); } catch (e) { return e as InstanceType<typeof UsageError>; } throw new Error("no error"); };
+  const provider = caught(() => selectProvider(config));
+  expect(provider.message).toBe('provider: none selected; pass --provider NAME or set "default" in config.json (see adec providers)');
+  expect(provider.next).toBe("adec providers");
+  const policy = caught(() => parsePolicy({ policyId: "p", provider: "zz", instructions: "x", candidates: [{ alias: "a", efforts: ["low"], onPrem: true }], default: { alias: "a", effort: "low" } }, config));
+  expect(policy.message).toBe('policy p.provider: "zz" is not in config.json; see adec providers');
+  expect(policy.next).toBe("adec providers");
+  // An unknown provider name is the same error, with the same next.
+  expect(caught(() => selectProvider(config, "nope")).next).toBe("adec providers");
+
+  const run = async (argv: string[], env: Record<string, string>, tty: boolean) => {
+    const s = setup("http://127.0.0.1:9");
+    writeFileSync(join(s.home, "config.json"), JSON.stringify({ providers: { a: { kind: "systemone", endpoint: "http://127.0.0.1:9", model: "m-1", onPrem: true }, b: { kind: "systemone", endpoint: "http://127.0.0.1:9", model: "m-1", onPrem: true } } }));
+    const code = await main(argv.map(a => a.replace("$Q", s.q)), { ...s.io, env: { ...s.io.env, ...env }, terminal: { out: tty, err: tty } });
+    return { code, err: s.err.join("\n") };
+  };
+  const ask = ["ask", "--question", "$Q", "--state", "x", "--color=never"];
+  const pipe = await run(ask, { LANG: "en_US.UTF-8" }, false);
+  expect(pipe.code).toBe(EXIT.usage);
+  expect(pipe.err).toBe('adec: provider: none selected; pass --provider NAME or set "default" in config.json\n  → adec providers');
+  const tty = await run(ask, { LANG: "en_US.UTF-8" }, true);
+  expect(tty.err).toBe('✗ adec: provider: none selected; pass --provider NAME or set "default" in config.json\n  → adec providers');
+  const ascii = await run(ask, { LANG: "C" }, true);
+  expect(ascii.err).toBe('x adec: provider: none selected; pass --provider NAME or set "default" in config.json\n  -> adec providers');
+  // An error without next keeps its single line, and the eval messages stay prose.
+  const plain = await run(["ask", "--question", "$Q", "--state", "x", "--provider", "zz", "--color=never"], { LANG: "C" }, false);
+  expect(plain.err.split("\n").filter(l => /->|→/.test(l))).toEqual(["  -> adec providers"]);
+  const other = await run(["eval", "--question", "$Q", "--set", "/nonexistent", "--color=never"], { LANG: "C" }, false);
+  expect(other.code).toBe(EXIT.usage);
+  expect(other.err).not.toMatch(/->|→/);
+});

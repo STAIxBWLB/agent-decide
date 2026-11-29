@@ -6,7 +6,8 @@ import { decide } from "./decide.ts";
 import { readBodyBounded } from "./io.ts";
 import { loadPolicies, type Policy } from "./policy.ts";
 import { parseRouteRequest, PinStore, route } from "./route.ts";
-import { shadowDir } from "./shadow.ts";
+import { loadRoutePins, saveRoutePins } from "./route-pins.ts";
+import { labelOutcome, shadowDir } from "./shadow.ts";
 
 export const VERSION: string = pkg.version;
 const BODY_BYTES = 64 * 1024;
@@ -20,8 +21,20 @@ export interface ServeOptions {
   log?: (line: string) => void;
   /** Injected for tests; defaults to reading each provider's key file. */
   key?: (provider: ProviderConfig) => Promise<string | undefined>;
+  /** Checkpoint route pins to ADEC_HOME/runtime/route-pins.json (also on with config persistRoutePins). */
+  persistPins?: boolean;
 }
-export interface ServerHandle { url: string; port: number; reload(): Promise<boolean>; stop(): void }
+export interface ServerHandle {
+  url: string; port: number; reload(): Promise<boolean>; stop(): void;
+  /** Write the pin checkpoint when persistence is on; resolves false when it is off or the write failed. */
+  checkpoint(): Promise<boolean>;
+}
+
+/** POST /v1/shadow/label body: the arguments of adec shadow label. */
+function parseLabelBody(raw: unknown): { id: string; label: string } {
+  const b = fields(raw, ["id", "label"], "label request");
+  return { id: b.id as string, label: b.label as string };
+}
 
 interface Loaded { config: Config; policies: Map<string, Policy>; fits: Fit[] }
 async function load(home: string): Promise<Loaded> {
@@ -50,11 +63,11 @@ function parseSystemOne(raw: unknown) {
 }
 
 /**
- * Loopback HTTP server: POST /v1/systemone, POST /v1/route, GET /v1/health. No authentication, so it binds loopback only
+ * Loopback HTTP server: POST /v1/systemone, POST /v1/route, POST /v1/shadow/label, GET /v1/health. No authentication, so it binds loopback only
  * and refuses browser-shaped requests (an Origin header, a foreign Host) to block DNS rebinding and cross-site posts.
  */
 export async function serve(options: ServeOptions): Promise<ServerHandle> {
-  const o = fields(options, ["home", "port", "host", "log", "key"], "serve options");
+  const o = fields(options, ["home", "port", "host", "log", "key", "persistPins"], "serve options");
   if (typeof o.home !== "string" || !o.home) throw new UsageError("serve options.home: give the ADEC_HOME directory");
   const host = options.host ?? "127.0.0.1";
   if (!LOOPBACK_HOSTS.includes(host)) throw new UsageError(`serve: --host must be 127.0.0.1 or ::1; the server has no authentication, so it never binds ${host}`);
@@ -62,9 +75,16 @@ export async function serve(options: ServeOptions): Promise<ServerHandle> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError("serve: --port must be an integer from 0 to 65535");
   if (o.log !== undefined && typeof o.log !== "function") throw new UsageError("serve options.log: give a function or leave it out");
   if (o.key !== undefined && typeof o.key !== "function") throw new UsageError("serve options.key: give a function or leave it out");
+  if (o.persistPins !== undefined && typeof o.persistPins !== "boolean") throw new UsageError("serve options.persistPins: give true or false");
   const log = options.log ?? (() => {});
   let state = await load(options.home);
   const pins = new PinStore();
+  const persist = options.persistPins === true || state.config.persistRoutePins === true;
+  if (persist) {
+    // Restored pins are re-checked against the current policy on use: a dropped candidate gives pin_broken.
+    const r = await loadRoutePins(options.home, pins);
+    log(`adec serve: restored ${r.restored} route pins${r.skipped ? `, skipped ${r.skipped} unreadable` : ""}`);
+  }
   const shadow = shadowDir(options.home), key = options.key ? { key: options.key } : {};
 
   async function handle(req: Request, hosts: Set<string>): Promise<Response> {
@@ -72,7 +92,7 @@ export async function serve(options: ServeOptions): Promise<ServerHandle> {
     if (!hosts.has(req.headers.get("host") ?? "")) return refuse(403, "the Host header must be the loopback address and port the server listens on");
     const path = new URL(req.url).pathname;
     if (path === "/v1/health") return req.method === "GET" ? reply(200, { ok: true, version: VERSION }) : refuse(405, "use GET");
-    if (path !== "/v1/systemone" && path !== "/v1/route") return refuse(404, "unknown path; use /v1/systemone, /v1/route or /v1/health");
+    if (path !== "/v1/systemone" && path !== "/v1/route" && path !== "/v1/shadow/label") return refuse(404, "unknown path; use /v1/systemone, /v1/route, /v1/shadow/label or /v1/health");
     if (req.method !== "POST") return refuse(405, "use POST");
     if ((req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase() !== "application/json") return refuse(415, "send the body as application/json");
     if (Number(req.headers.get("content-length") ?? 0) > BODY_BYTES) return refuse(413, `the body is larger than ${BODY_BYTES} bytes`);
@@ -80,6 +100,11 @@ export async function serve(options: ServeOptions): Promise<ServerHandle> {
     if (text === undefined) return refuse(413, `the body is larger than ${BODY_BYTES} bytes`);
     let body: unknown;
     try { body = JSON.parse(text); } catch { return refuse(400, "the body is not valid JSON"); }
+    if (path === "/v1/shadow/label") {
+      const { id, label } = parseLabelBody(body);
+      // labelOutcome is the parser and writer behind adec shadow label.
+      return reply(200, await labelOutcome(shadow, id, label));
+    }
     const { config, policies, fits } = state;
     if (path === "/v1/systemone") {
       const { model, ask } = parseSystemOne(body);
@@ -121,5 +146,10 @@ export async function serve(options: ServeOptions): Promise<ServerHandle> {
       catch (e) { log(`adec serve: reload refused, keeping the previous set: ${e instanceof UsageError ? e.message : "unreadable files"}`); return false; }
     },
     stop() { server.stop(true); },
+    async checkpoint() {
+      if (!persist) return false;
+      try { const n = await saveRoutePins(options.home, pins); log(`adec serve: checkpointed ${n} route pins`); return true; }
+      catch (e) { log(`adec serve: pin checkpoint failed: ${e instanceof UsageError ? e.message : "unwritable file"}`); return false; }
+    },
   };
 }

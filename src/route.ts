@@ -25,13 +25,30 @@ export interface RouteDecision {
 const TURN_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
+/** The pin key: sha256 of policyId, NUL, turnId. The raw turn id is never kept, in memory or on disk. */
+export const pinKey = (policyId: string, turnId: string): string => sha(`${policyId}\0${turnId}`);
+
 /**
- * In-memory pins: one pick per (policy, turn), kept through the tool loop. Never written to disk.
- * The TTL slides on use, so a long tool loop keeps its pick; the oldest entry goes first past `max`.
+ * Pins: one pick per (policy, turn), kept through the tool loop, keyed by pinKey. In memory only, unless adec serve
+ * checkpoints them (src/route-pins.ts, opt-in). The TTL slides on use, so a long tool loop keeps its pick; the oldest
+ * entry goes first past `max`.
  */
 export class PinStore {
   private readonly map = new Map<string, { pair: Pair; at: number }>();
-  constructor(private readonly ttlMs = 30 * 60_000, private readonly max = 10_000, private readonly now = () => Date.now()) {}
+  constructor(readonly ttlMs = 30 * 60_000, readonly max = 10_000, private readonly now = () => Date.now()) {}
+  /** Live entries, oldest first, with the time each expires. */
+  entries(): { key: string; pair: Pair; expiresAt: number }[] {
+    const now = this.now();
+    return [...this.map].filter(([, e]) => now - e.at <= this.ttlMs).map(([key, e]) => ({ key, pair: e.pair, expiresAt: e.at + this.ttlMs }));
+  }
+  /** Put back a checkpointed entry with its remaining lifetime; an expired one is dropped. */
+  restore(key: string, pair: Pair, expiresAt: number): boolean {
+    if (expiresAt <= this.now()) return false;
+    this.map.delete(key);
+    this.map.set(key, { pair, at: expiresAt - this.ttlMs });
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value!);
+    return true;
+  }
   get(key: string): Pair | undefined {
     const e = this.map.get(key);
     if (!e) return undefined;
@@ -95,7 +112,7 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
   if (provider.name !== policy.provider) throw new UsageError(`route: policy ${policy.policyId} names provider ${policy.provider}, not ${provider.name}`);
   const c = req.constraints, all = pairsOf(policy), rules: RouteRule[] = [];
   const id = randomBytes(16).toString("hex");
-  const pinKey = options.pins && req.turnId !== undefined ? `${policy.policyId}\n${req.turnId}` : undefined;
+  const turnPin = options.pins && req.turnId !== undefined ? pinKey(policy.policyId, req.turnId) : undefined;
 
   const finish = async (pick: Pair | null, reason: RouteReason, extra: { margin?: number; fallbackApplied?: boolean; pinned?: boolean; decider?: Decider | null; error?: string } = {}): Promise<RouteDecision> => {
     const fallbackApplied = extra.fallbackApplied ?? false, pinned = extra.pinned ?? false;
@@ -106,7 +123,7 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
       abstain: pick === null || fallbackApplied, reason, fallbackApplied, pinned, rules,
       ...(cost === undefined ? {} : { estimatedCost: cost }), decider: extra.decider ?? null, ...(extra.error === undefined ? {} : { error: extra.error }),
     };
-    if (pick && pinKey && reason !== "explicit" && !pinned) options.pins!.set(pinKey, { alias: pick.alias, effort: pick.effort });
+    if (pick && turnPin && reason !== "explicit" && !pinned) options.pins!.set(turnPin, { alias: pick.alias, effort: pick.effort });
     if (options.shadowDir !== null) await appendRoute(options.shadowDir, {
       v: 1, kind: "route", id, at: new Date().toISOString(), policyId: policy.policyId,
       ...(req.turnId === undefined ? {} : { turnIdSha256: sha(req.turnId) }), alias: d.alias, effort: d.effort, reason, rules,
@@ -137,8 +154,8 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
   // 4. Nothing left: the consumer keeps its own route.
   if (!pairs.length) return finish(null, "no_candidate");
   // 5. The turn's pin, while it still satisfies the rules.
-  if (pinKey) {
-    const pin = options.pins!.get(pinKey);
+  if (turnPin) {
+    const pin = options.pins!.get(turnPin);
     if (pin && pairs.some(same(pin))) return finish(pin, "pinned", { pinned: true });
     if (pin) rules.push("pin_broken");
   }

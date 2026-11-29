@@ -23,9 +23,17 @@ export function text(value: string, policy: OutputPolicy): string {
 }
 
 /** `adec: <message>` on stderr, with the fail marker when stderr is a TTY (piped stderr keeps the plain form). */
-export function errorText(message: string, policy: OutputPolicy): string {
-  return errorSpans(TOOL, message, "", { tty: policy.tty.err, ascii: policy.ascii }, policy.tty.err ? policy.width : undefined)
+export function errorText(message: string, policy: OutputPolicy, next?: string): string {
+  // The next command moves out of the prose onto its own `→` line (`->` under ASCII); the library message keeps it inline.
+  const why = next === undefined ? message : withoutNext(message, next);
+  return errorSpans(TOOL, why, "", { tty: policy.tty.err, ascii: policy.ascii, ...(next === undefined ? {} : { next }) }, policy.tty.err ? policy.width : undefined)
     .map(line => paint(line, policy.color.err)).join("\n");
+}
+
+/** Drop a trailing `; see <next>` or ` (see <next>)` clause; any other message is returned unchanged. */
+export function withoutNext(message: string, next: string): string {
+  for (const tail of [`; see ${next}`, ` (see ${next})`]) if (message.endsWith(tail)) return message.slice(0, -tail.length);
+  return message;
 }
 
 const HELP_WIDTH = 80;
@@ -79,8 +87,8 @@ export function valueShape(usage: string, flag: string): string {
 }
 
 /** A usage error: the message line, then `Usage: ...` and `Run 'adec help <command>' for details.` on their own lines. */
-export function usageErrorText(message: string, context: { usage?: string; help?: string } | undefined, policy: OutputPolicy): string {
-  const lines = [errorText(message, policy)];
+export function usageErrorText(message: string, context: { usage?: string; help?: string } | undefined, policy: OutputPolicy, next?: string): string {
+  const lines = [errorText(message, policy, next)];
   if (context) {
     const width = policy.tty.err ? lineWidth(policy) : HELP_WIDTH;
     if (context.usage) lines.push(...wrap(`Usage: ${TOOL} ${context.usage}`, width, 4));

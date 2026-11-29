@@ -1,6 +1,6 @@
 // The one human-output module (#10, CLI output standard v1 via @staix/cli-output). Color, markers, wrapping and
 // error lines come from the package; no other file in src/ imports it or writes terminal codes (scripts/check-boundary.ts).
-import { asciiMarkers, cellWidth, errorSpans, paint, resolveColor, streamEnv, streamWidth, wrap, type Span } from "@staix/cli-output";
+import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolveColor, streamEnv, streamWidth, wrap, type Span } from "@staix/cli-output";
 
 export const TOOL = "adec";
 
@@ -87,4 +87,189 @@ export function usageErrorText(message: string, context: { usage?: string; help?
     lines.push(`Run '${TOOL} help${context.help ? ` ${context.help}` : ""}' for details.`);
   }
   return lines.join("\n");
+}
+
+// ---- Human reports (#14 T3). Ids, counts and metrics only: never state, instructions, option descriptions or keys. ----
+
+const fmt = (n: number | null | undefined, digits = 3) => (n === null || n === undefined ? "-" : n.toFixed(digits));
+const report = (policy: OutputPolicy) => new Report(lineWidth(policy), policy.ascii);
+const done = (r: Report, policy: OutputPolicy) => r.render(policy.color.out).join("\n");
+
+/** `47s ago`, `5m ago`, `3h ago`, `12d ago`; `in ...` for a future time. */
+export function relativeTime(iso: string, now: number = Date.now()): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "-";
+  const s = Math.round((now - t) / 1000), a = Math.abs(s);
+  const v = a < 60 ? `${a}s` : a < 3600 ? `${Math.floor(a / 60)}m` : a < 86_400 ? `${Math.floor(a / 3600)}h` : `${Math.floor(a / 86_400)}d`;
+  return s >= 0 ? `${v} ago` : `in ${v}`;
+}
+/** Shorten a long token in the middle with `...`, keeping both ends (paths and URLs). */
+export function middle(value: string, width: number): string {
+  if (cellWidth(value) <= width || width < 5) return value;
+  const chars = [...value], keep = width - 3, left = Math.ceil(keep / 2);
+  return chars.slice(0, left).join("") + "..." + chars.slice(chars.length - (keep - left)).join("");
+}
+const counts = (o: Record<string, number>): [string, string][] => Object.entries(o).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => [k, String(n)]);
+const decider = (d: { provider: string; model: string; version?: string }) => `${d.provider}/${d.model}${d.version ? ` ${d.version}` : ""}`;
+
+export interface AskView {
+  id: string; questionId: string; choice: string | null; probabilities: Record<string, number>; margin: number; abstain: boolean; reason: string;
+  calibration?: { fittedAt: string }; decider: { provider: string; model: string; version?: string; latencyMs: number }; error?: string;
+}
+export function askReport(d: AskView, options: { labels: readonly string[] }, policy: OutputPolicy, now?: number): string {
+  const r = report(policy);
+  if (d.abstain) r.bullet("warn", `abstained: ${d.reason}`); else r.bullet("ok", d.choice!);
+  if (d.error) r.note(d.error);
+  r.section("Decision").kv([
+    ["margin", fmt(d.margin)], ["decider", decider(d.decider)], ["latency", `${d.decider.latencyMs} ms`],
+    ...(d.calibration ? [["calibrated", relativeTime(d.calibration.fittedAt, now)] as [string, string]] : []), ["id", d.id],
+  ]);
+  const probs = Object.entries(d.probabilities).sort((a, b) => b[1] - a[1]);
+  if (probs.length) r.section("Probabilities").kv(probs.map(([id, p]) => [id, fmt(p)]));
+  r.section("Next").note("Record the outcome when it is known:").next(`adec shadow label ${d.id} ${d.abstain || d.choice === null ? "unknown" : d.choice}`)
+    .note(`Labels: ${options.labels.join(", ")}`);
+  return done(r, policy);
+}
+
+export interface EvalView {
+  questionId: string; provider: string; model: string; version?: string; n: number; answered: number; skipped: number;
+  accuracy: number | null; coverage: number | null; macroF1: number | null; ece: number | null; brier: number | null;
+  abstained: Record<string, number>; latencyMs: { p50: number | null; p95: number | null };
+  slices: Record<string, { n: number; answered: number; accuracy: number | null; coverage: number | null; macroF1: number | null; ece: number | null; brier: number | null }>;
+  flip?: { n: number; bothAnswered: number; agreed: number; agreement: number | null };
+}
+/** Shared by eval and score, so predict + score prints exactly what eval prints. */
+export function evalReport(e: EvalView, policy: OutputPolicy): string {
+  const r = report(policy).header("adec", "evaluation", `${e.questionId}  ${decider(e)}`);
+  r.section("Rows").kv([["rows", String(e.n)], ["answered", String(e.answered)], ["skipped", String(e.skipped)]]);
+  r.section("Metrics").kv([["accuracy", fmt(e.accuracy)], ["coverage", fmt(e.coverage)], ["macro-F1", fmt(e.macroF1)], ["ECE", fmt(e.ece)], ["Brier", fmt(e.brier)]]);
+  r.section("Latency").kv([["p50", e.latencyMs.p50 === null ? "-" : `${e.latencyMs.p50} ms`], ["p95", e.latencyMs.p95 === null ? "-" : `${e.latencyMs.p95} ms`]]);
+  const ab = counts(e.abstained);
+  r.section("Abstained", String(ab.reduce((s, [, n]) => s + Number(n), 0)));
+  if (ab.length) r.kv(ab); else r.bullet("absent", "none");
+  if (e.flip) r.section("Flip").kv([["rows", String(e.flip.n)], ["both answered", String(e.flip.bothAnswered)], ["agreed", String(e.flip.agreed)], ["agreement", fmt(e.flip.agreement)]]);
+  const tags = Object.entries(e.slices);
+  if (tags.length) r.section("Slices", String(tags.length)).table(["tag", "n", "answered", "accuracy", "coverage", "macro-F1", "ECE", "Brier"],
+    tags.map(([t, s]) => [t, String(s.n), String(s.answered), fmt(s.accuracy), fmt(s.coverage), fmt(s.macroF1), fmt(s.ece), fmt(s.brier)]), 7, { columnCaps: [20, null, null, null, null, null, null, null], clip: true });
+  return done(r, policy);
+}
+
+export interface CompareView {
+  n: number; bothCorrect: number; aOnly: number; bOnly: number; bothWrong: number; accuracyA: number | null; accuracyB: number | null; diff: number | null;
+  mcnemarP: number; agreement: number | null; bootstrap: { seed: number; resamples: number; lo: number | null; hi: number | null };
+  slices: Record<string, { n: number; accuracyA: number | null; accuracyB: number | null; diff: number | null }>;
+}
+export function compareReport(c: CompareView, policy: OutputPolicy): string {
+  const r = report(policy).header("adec", "eval compare", `${c.n} paired rows`);
+  r.section("Paired counts").kv([["both correct", String(c.bothCorrect)], ["A only", String(c.aOnly)], ["B only", String(c.bOnly)], ["both wrong", String(c.bothWrong)]]);
+  r.section("Accuracy").kv([["A", fmt(c.accuracyA)], ["B", fmt(c.accuracyB)], ["diff (B - A)", fmt(c.diff)], ["McNemar p", fmt(c.mcnemarP, 6)], ["agreement", fmt(c.agreement)]]);
+  r.section("Bootstrap").kv([["seed", String(c.bootstrap.seed)], ["resamples", String(c.bootstrap.resamples)], ["95% interval", `[${fmt(c.bootstrap.lo)}, ${fmt(c.bootstrap.hi)}]`]]);
+  const tags = Object.entries(c.slices);
+  if (tags.length) r.section("Slices", String(tags.length)).table(["tag", "n", "accuracy A", "accuracy B", "diff"],
+    tags.map(([t, s]) => [t, String(s.n), fmt(s.accuracyA), fmt(s.accuracyB), fmt(s.diff)]), 4, { columnCaps: [24, null, null, null, null], clip: true });
+  return done(r, policy);
+}
+
+type Split = { n: number; accuracy: number; coverage: number; selectiveAccuracy: number | null; ece: number; brier: number };
+export interface CalibrateView {
+  fit: { questionId: string; provider: string; model: string; n: number; temperature: number; minMargin: number | null; targetAccuracy: number; metrics: { raw: Split; calibrated: Split } };
+  saved: boolean;
+}
+export function calibrateReport(c: CalibrateView, rerun: string, policy: OutputPolicy): string {
+  const f = c.fit, r = report(policy);
+  if (c.saved) r.bullet("ok", `saved the fit for ${f.questionId}`); else r.header("adec", "calibrate", `${f.questionId}  ${f.provider}/${f.model}  preview`);
+  r.section("Fit").kv([["rows", String(f.n)], ["temperature", fmt(f.temperature)], ["min margin", f.minMargin === null ? "none" : fmt(f.minMargin)], ["target accuracy", fmt(f.targetAccuracy, 2)]]);
+  if (f.minMargin === null) r.bullet("warn", "no margin reaches the target accuracy: the question always abstains");
+  const m = f.metrics, row = (k: string, a: number | null, b: number | null) => [k, fmt(a), fmt(b)];
+  r.section("Held-out", `${m.raw.n} rows`).table(["metric", "raw", "calibrated"], [
+    row("accuracy", m.raw.accuracy, m.calibrated.accuracy), row("coverage", m.raw.coverage, m.calibrated.coverage),
+    row("selective", m.raw.selectiveAccuracy, m.calibrated.selectiveAccuracy), row("ECE", m.raw.ece, m.calibrated.ece), row("Brier", m.raw.brier, m.calibrated.brier),
+  ], 2);
+  if (c.saved) r.section("Next").note("adec ask and adec mcp apply it from the next call; a running adec serve reloads it on SIGHUP.");
+  else r.section("Next").note("Preview only; nothing was written. Save the fit with:").next(`${rerun} --confirm`);
+  return done(r, policy);
+}
+
+export interface RouteView { id: string; policyId: string; alias: string | null; effort: string | null; reason: string; fallbackApplied: boolean; rules: readonly string[] }
+export function routeReportText(d: RouteView, policy: OutputPolicy): string {
+  const r = report(policy);
+  if (d.alias === null) r.bullet("warn", "no candidate: keep the current route"); else r.bullet("ok", `${d.alias} ${d.effort}`);
+  r.section("Route").kv([["policy", d.policyId], ["reason", d.reason], ["fallback", d.fallbackApplied ? "yes" : "no"], ["rules", d.rules.join(", ") || "none"], ["id", d.id]]);
+  r.section("Next").note("Record the outcome when the turn ends:").next(`adec shadow label ${d.id} completed`);
+  return done(r, policy);
+}
+
+export interface ProviderView { name: string; kind: string; model: string; onPrem: boolean; endpoint: string; default: boolean }
+export function providersReport(list: readonly ProviderView[], policy: OutputPolicy): string {
+  const r = report(policy).header("adec", "providers", `${list.length} configured`);
+  if (!list.length) return done(r.bullet("absent", "no providers in config.json"), policy);
+  // Endpoints (the flexible column) shorten in the middle rather than wrap; the full value is in --json.
+  const head = ["", "name", "kind", "model", "place"], fixed = list.map(p => [p.default ? markerCell("active", policy.ascii) : "", p.name, p.kind, p.model, p.onPrem ? "on-prem" : "off-prem"]);
+  const used = head.map((h, i) => Math.max(cellWidth(h), ...fixed.map(row => cellWidth(row[i]!)))).reduce((s, w) => s + w + 2, 2);
+  const room = Math.max(12, lineWidth(policy) - used);
+  r.section("Providers", String(list.length)).table([...head, "endpoint"], list.map((p, i) => [
+    p.default ? { text: fixed[i]![0]!, role: "success" as const } : "", ...fixed[i]!.slice(1), middle(p.endpoint, room),
+  ]), 5, { emptyCell: "blank" });
+  if (list.some(p => p.default)) r.note(`${markerCell("active", policy.ascii).trim()} default provider`);
+  return done(r, policy);
+}
+
+export interface ModelView {
+  name: string; kind: string; model: string; version?: string; sha256?: string; onPrem: boolean; default: boolean;
+  fits: readonly { questionId: string; status: "fitted" | "stale"; fittedAt: string; temperature: number; minMargin: number | null }[];
+}
+export function modelsReportText(list: readonly ModelView[], policy: OutputPolicy, now?: number): string {
+  const r = report(policy).header("adec", "models", `${list.length} provider${list.length === 1 ? "" : "s"}`);
+  for (const m of list) {
+    r.section(`${m.name}${m.default ? " (default)" : ""}`).kv([
+      ["model", `${m.kind} ${m.model}`], ["version", m.version ?? ""], ["sha256", m.sha256 ? m.sha256.slice(0, 12) : ""], ["place", m.onPrem ? "on-prem" : "off-prem"],
+    ]);
+    if (!m.fits.length) r.bullet("absent", "no calibration fit");
+    for (const f of m.fits) {
+      const detail = `temperature ${fmt(f.temperature)}, min margin ${fmt(f.minMargin)}, ${relativeTime(f.fittedAt, now)}`;
+      r.bullet(f.status === "fitted" ? "ok" : "warn", `${f.questionId}: ${f.status} (${detail})`);
+    }
+    if (m.fits.some(f => f.status === "stale")) r.note(`A stale fit is not applied; refit it with adec calibrate --provider ${m.name} --confirm.`);
+  }
+  return done(r, policy);
+}
+
+export function labelledText(row: { id: string; label: string }, policy: OutputPolicy): string {
+  return done(report(policy).bullet("ok", `labelled ${row.id} ${row.label}`), policy);
+}
+export function predictText(count: number, path: string, policy: OutputPolicy): string {
+  const r = report(policy).bullet("ok", `wrote ${count} prediction record${count === 1 ? "" : "s"}`);
+  return done(r.note(`Score them with adec score --rows ${path} and a labels file.`), policy);
+}
+
+export interface ShadowView {
+  questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreement: number | null }[];
+  policies: readonly { policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number; labelled: number; outcomes: Record<string, number> }[];
+}
+const words = (o: Record<string, number>) => counts(o).map(([k, n]) => `${n} ${k}`).join(", ") || "none";
+export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolicy): string {
+  // The directory is a path: shortened in the middle to fit the header line (the full path is in the error messages and README).
+  const r = report(policy).header("adec", "shadow report", middle(dir, lineWidth(policy) - " adec shadow report  ".length));
+  if (!s.questions.length && !s.policies.length) {
+    return done(r.bullet("absent", "no decisions or routes yet").note("adec ask and adec route record here; see adec help ask."), policy);
+  }
+  r.section("Questions", String(s.questions.length));
+  if (s.questions.length) r.table(["question", "decisions", "labelled", "agreement", "abstained"],
+    s.questions.map(q => [q.questionId, String(q.decisions), String(q.labelled), fmt(q.agreement), words(q.abstained)]), 4, { columnCaps: [24, null, null, null, null], clip: true });
+  else r.bullet("absent", "none");
+  r.section("Policies", String(s.policies.length));
+  if (s.policies.length) r.table(["policy", "routes", "fallback", "pinned", "labelled", "by reason", "outcomes"],
+    s.policies.map(p => [p.policyId, String(p.routes), String(p.fallbackApplied), String(p.pinned), String(p.labelled), words(p.byReason), words(p.outcomes)]), 6, { columnCaps: [20, null, null, null, null, 20, null], clip: true });
+  else r.bullet("absent", "none");
+  return done(r, policy);
+}
+
+/** Startup and supervisor lines of adec serve, printed whole (never wrapped) so a supervisor can read them. */
+export function serveListening(url: string, version: string, pid: number): string {
+  return `adec serve ${version}: listening on ${url} (pid ${pid}; SIGHUP reloads, SIGINT stops)`;
+}
+/** A refused reload in the warning format: `adec: warning: <what>: <why>`, the warn marker on a TTY. */
+export function warningText(what: string, why: string, policy: OutputPolicy): string {
+  const marker = policy.tty.err ? `${markerCell("warn", policy.ascii)} ` : "";
+  return paint([{ text: marker, role: "warning" }, { text: `${TOOL}: warning: ${what}: ${why}` }], policy.color.err);
 }

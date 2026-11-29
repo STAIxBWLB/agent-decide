@@ -1,0 +1,17 @@
+  ⚠  abstained: low_margin
+
+▸ Decision
+  margin:   0.000
+  decider:  local/qwen3-8b 2026-11
+  latency:  312 ms
+  id:       0f3a9c2e5b7d4e1f8a6b2c9d0e1f2a3b
+
+▸ Probabilities
+  implement:  0.450
+  plan:       0.450
+  review:     0.100
+
+▸ Next
+  Record the outcome when it is known:
+    →  adec shadow label 0f3a9c2e5b7d4e1f8a6b2c9d0e1f2a3b unknown
+  Labels: implement, review, plan, accepted, rejected, unknown

@@ -1,0 +1,2 @@
+  ✓  wrote 40 prediction records
+  Score them with adec score --rows preds.jsonl and a labels file.

@@ -3,15 +3,18 @@ import { join } from "node:path";
 import { appendFit, calibrate, loadFits, modelsReport, parseTargetAccuracy } from "./calibrate.ts";
 import { COMMANDS, GLOBAL_FLAGS, GROUPS, type CommandSpec } from "./commands-table.ts";
 import { adecHome, loadConfig, selectProvider } from "./config.ts";
-import { parseMinMargin, parseQuestion, UsageError } from "./contract.ts";
+import { OUTCOME_WORDS, parseMinMargin, parseQuestion, UsageError } from "./contract.ts";
 import { decide } from "./decide.ts";
 import { compareRows, evaluate, parseCompareOptions, parseEvalOptions, parseLabelRows, parsePredictionRecords, parsePredictRows, parseResultRows, parseRows, predict, score, type EvalReport, type PredictionRecord } from "./eval.ts";
 import { readJsonBounded, readStdinBounded, readTextBounded } from "./io.ts";
 import { serveMcp } from "./mcp.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
-import { errorText, helpCommand, helpOverview, outputPolicy, text, usageErrorText, type OutputPolicy, type Terminal } from "./output.ts";
-import { serve } from "./serve.ts";
+import {
+  askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, modelsReportText, outputPolicy, predictText,
+  providersReport, routeReportText, serveListening, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
+} from "./output.ts";
+import { serve, VERSION } from "./serve.ts";
 import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
 const QUESTION_BYTES = 64 * 1024, REQUEST_BYTES = 1024 * 1024, STATE_BYTES = 1024 * 1024, SET_BYTES = 64 * 1024 * 1024;
@@ -101,7 +104,6 @@ function parseJson(text: string, what: string): unknown {
   try { return JSON.parse(text); } catch { throw new UsageError(`${what}: not valid JSON`); }
 }
 
-const fmt = (n: number | null, digits = 3) => (n === null ? "-" : n.toFixed(digits));
 
 async function refuseExisting(path: string, cmd: string): Promise<void> {
   let exists = false;
@@ -127,20 +129,22 @@ async function writeRows(path: string, rows: unknown[], cmd: string): Promise<vo
   }
 }
 
-function evalText(r: EvalReport): string {
-  return [
-    `${r.questionId} on ${r.provider}/${r.model}${r.version === undefined ? "" : ` ${r.version}`}: n ${r.n}, skipped ${r.skipped}, answered ${r.answered}`,
-    `accuracy ${fmt(r.accuracy)}  coverage ${fmt(r.coverage)}  macro-F1 ${fmt(r.macroF1)}  ECE ${fmt(r.ece)}  Brier ${fmt(r.brier)}`,
-    ...(r.flip ? [`flip n ${r.flip.n}, both answered ${r.flip.bothAnswered}, agreed ${r.flip.agreed}, agreement ${fmt(r.flip.agreement)}`] : []),
-    ...Object.entries(r.slices).map(([tag, s]) => `slice ${tag}: n ${s.n}, answered ${s.answered}, accuracy ${fmt(s.accuracy)}, coverage ${fmt(s.coverage)}, macro-F1 ${fmt(s.macroF1)}, ECE ${fmt(s.ece)}, Brier ${fmt(s.brier)}`),
-    `latency p50 ${r.latencyMs.p50 ?? "-"} ms, p95 ${r.latencyMs.p95 ?? "-"} ms; abstained ${JSON.stringify(r.abstained)}`,
-  ].join("\n");
+/** The same calibrate command, for the copyable `--confirm` next step (values as given, shell-quoted when needed). */
+function rerunCommand(p: Parsed): string {
+  const q = (v: string) => (/^[A-Za-z0-9_./:@%+=,-]+$/.test(v) ? v : `'${v.replace(/'/g, `'\\''`)}'`);
+  return ["adec", p.spec.name, ...Object.entries(p.values).flatMap(([k, v]) => [k, q(v)]), ...[...p.flags].filter(f => f !== "--confirm" && f !== "--json")].join(" ");
+}
+
+/** adec serve log lines on stderr: a refused reload in the warning format, other lines as they are. */
+function serveLog(line: string, policy: OutputPolicy): string {
+  const refused = /^adec serve: reload refused, keeping the previous set: (.*)$/.exec(line);
+  return refused ? warningText("reload refused, keeping the previous set", refused[1]!, policy) : line;
 }
 
 async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
   const home = adecHome(io.env), asJson = p.flags.has("--json");
-  // --json is never colored or wrapped; human text goes through the output module.
-  const print = (value: unknown, human: string) => io.out(asJson ? JSON.stringify(value, null, 2) : text(human, policy));
+  // --json is never colored or wrapped; human reports are rendered by src/output.ts only when asked for.
+  const show = (value: unknown, human: () => string) => io.out(asJson ? JSON.stringify(value, null, 2) : human());
   switch (p.spec.name) {
     case "ask": {
       noPositional(p);
@@ -149,9 +153,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const provider = selectProvider(await loadConfig(home), p.values["--provider"]);
       const asked = p.values["--min-margin"] === undefined ? {} : { minMargin };
       const d = await decide({ question, state: await state(p), pii: p.flags.has("--pii"), ...asked }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
-      print(d, d.abstain
-        ? `abstain (${d.reason})${d.error ? `: ${d.error}` : ""}\nid ${d.id}`
-        : `${d.choice} (margin ${fmt(d.margin)}${d.calibration ? `, calibrated ${d.calibration.fittedAt}` : ""}, ${d.decider.provider}/${d.decider.model}, ${d.decider.latencyMs} ms)\nid ${d.id}`);
+      show(d, () => askReport(d, { labels: [...question.options.map(o => o.id), ...OUTCOME_WORDS] }, policy));
       return d.abstain ? EXIT.abstained : EXIT.ok;
     }
     case "eval": {
@@ -172,7 +174,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       if (rowsOut !== undefined) await writeRows(rowsOut, r.rows!, "eval");
       // Per-row results belong to the requested file, not pooled command output.
       delete r.rows;
-      print(r, evalText(r));
+      show(r, () => evalReport(r, policy));
       return EXIT.ok;
     }
     case "eval compare": {
@@ -181,12 +183,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const a = parseResultRows(await readTextBounded(p.positional[0]!, SET_BYTES, "eval results A"));
       const b = parseResultRows(await readTextBounded(p.positional[1]!, SET_BYTES, "eval results B"));
       const r = await compareRows(a, b, opts);
-      print(r, [
-        `n ${r.n}, both correct ${r.bothCorrect}, A only ${r.aOnly}, B only ${r.bOnly}, both wrong ${r.bothWrong}`,
-        `accuracy A ${fmt(r.accuracyA)}, B ${fmt(r.accuracyB)}, diff (B - A) ${fmt(r.diff)}, McNemar p ${fmt(r.mcnemarP, 6)}, agreement ${fmt(r.agreement)}`,
-        `bootstrap seed ${r.bootstrap.seed}, resamples ${r.bootstrap.resamples}, 95% interval [${fmt(r.bootstrap.lo)}, ${fmt(r.bootstrap.hi)}]`,
-        ...Object.entries(r.slices).map(([tag, s]) => `slice ${tag}: n ${s.n}, accuracy A ${fmt(s.accuracyA)}, B ${fmt(s.accuracyB)}, diff ${fmt(s.diff)}`),
-      ].join("\n"));
+      show(r, () => compareReport(r, policy));
       return EXIT.ok;
     }
     case "predict": {
@@ -201,7 +198,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       await refuseExisting(rowsOut, "predict");
       const records = await predict(question, rows, provider, flipQuestion ? { flipQuestion } : {});
       await writeRows(rowsOut, records, "predict");
-      io.out(text(`predict: wrote ${records.length} record(s)`, policy));
+      io.out(predictText(records.length, rowsOut, policy));
       return EXIT.ok;
     }
     case "score": {
@@ -213,7 +210,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const r = await score(predictions as PredictionRecord[], labels);
       if (rowsOut !== undefined) await writeRows(rowsOut, r.rows!, "score");
       delete r.rows;
-      print(r, evalText(r));
+      show(r, () => evalReport(r, policy));
       return EXIT.ok;
     }
     case "calibrate": {
@@ -225,13 +222,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const fit = await calibrate(question, rows, provider, { targetAccuracy });
       const saved = p.flags.has("--confirm");
       if (saved) await appendFit(home, fit);
-      const m = (x: typeof fit.metrics.raw) => `accuracy ${fmt(x.accuracy)}  coverage ${fmt(x.coverage)}  selective ${fmt(x.selectiveAccuracy)}  ECE ${fmt(x.ece)}  Brier ${fmt(x.brier)}`;
-      print({ fit, saved }, [
-        `${fit.questionId} on ${fit.provider}/${fit.model}: n ${fit.n}, temperature ${fmt(fit.temperature)}, min margin ${fit.minMargin === null ? "none (no margin reaches the target: always abstain)" : fmt(fit.minMargin)} (target accuracy ${fmt(fit.targetAccuracy, 2)})`,
-        `held-out ${fit.metrics.raw.n} raw:        ${m(fit.metrics.raw)}`,
-        `held-out ${fit.metrics.raw.n} calibrated: ${m(fit.metrics.calibrated)}`,
-        saved ? "saved; adec ask and adec mcp apply it from the next call, a running adec serve after SIGHUP (kill -HUP <pid>)" : "preview only; rerun with --confirm to save the fit",
-      ].join("\n"));
+      show({ fit, saved }, () => calibrateReport({ fit, saved }, rerunCommand(p), policy));
       return EXIT.ok;
     }
     case "route": {
@@ -239,11 +230,9 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const file = need(p, "--request");
       const request = parseRouteRequest(file === "-" ? parseJson(await readStdinBounded(REQUEST_BYTES, "route request"), "route request") : await readJsonBounded(file, REQUEST_BYTES, "route request file"));
       const config = await loadConfig(home);
-      const policy = await loadPolicy(home, request.policyId, config);
-      const r = await route(request, policy, selectProvider(config, policy.provider), { shadowDir: shadowDir(home) });
-      print(r, r.alias === null
-        ? `no candidate (rules ${r.rules.join(", ") || "none"}); keep the current route\nid ${r.id}`
-        : `${r.alias} ${r.effort} (${r.reason}${r.fallbackApplied ? ", fallback" : ""}${r.rules.length ? `, rules ${r.rules.join(", ")}` : ""})\nid ${r.id}`);
+      const routing = await loadPolicy(home, request.policyId, config);
+      const r = await route(request, routing, selectProvider(config, routing.provider), { shadowDir: shadowDir(home) });
+      show(r, () => routeReportText(r, policy));
       return r.alias === null ? EXIT.abstained : EXIT.ok;
     }
     case "serve": {
@@ -251,12 +240,13 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const portRaw = p.values["--port"];
       const port = portRaw === undefined ? undefined : Number(portRaw);
       if (port !== undefined && !Number.isInteger(port)) throw new UsageError("serve: --port must be an integer from 0 to 65535");
-      const s = await serve({ home, ...(port === undefined ? {} : { port }), ...(p.values["--host"] === undefined ? {} : { host: p.values["--host"] }), log: io.err });
+      const s = await serve({ home, ...(port === undefined ? {} : { port }), ...(p.values["--host"] === undefined ? {} : { host: p.values["--host"] }), log: line => io.err(serveLog(line, policy)) });
       const reload = () => { void s.reload(); };
       // Handlers go in before the listening line: a supervisor may signal as soon as it reads it.
       const stopped = new Promise<void>(resolve => { const stop = () => { process.off("SIGHUP", reload); s.stop(); resolve(); }; process.once("SIGINT", stop); process.once("SIGTERM", stop); });
       process.on("SIGHUP", reload);
-      io.out(text(`adec serve: listening on ${s.url} (SIGHUP reloads, SIGINT stops)`, policy));
+      // Printed whole, never wrapped: a supervisor reads this line.
+      io.out(serveListening(s.url, VERSION, process.pid));
       await stopped;
       return EXIT.ok;
     }
@@ -268,31 +258,26 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
     case "models": {
       noPositional(p);
       const list = modelsReport(await loadConfig(home), await loadFits(home));
-      print(list, list.map(x => [`${x.name}${x.default ? " (default)" : ""}: ${x.kind} ${x.model}${x.version ? ` ${x.version}` : ""} ${x.onPrem ? "on-prem" : "off-prem"}${x.sha256 ? ` sha256 ${x.sha256.slice(0, 12)}` : ""}`,
-        ...x.fits.map(f => `  ${f.questionId}: ${f.status} ${f.fittedAt} (temperature ${fmt(f.temperature)}, min margin ${fmt(f.minMargin)})`)].join("\n")).join("\n"));
+      show(list, () => modelsReportText(list, policy));
       return EXIT.ok;
     }
     case "shadow label": {
       noPositional(p, 2);
       const row = await labelOutcome(shadowDir(home), p.positional[0]!, p.positional[1]!);
-      print(row, `labelled ${row.id} ${row.label}`);
+      show(row, () => labelledText(row, policy));
       return EXIT.ok;
     }
     case "shadow report": {
       noPositional(p);
       const questions = await shadowReport(shadowDir(home)), policies = await routeReport(shadowDir(home));
-      const lines = [
-        ...questions.map(q => `${q.questionId}: ${q.decisions} decisions, abstained ${JSON.stringify(q.abstained)}, labelled ${q.labelled}, agreement ${fmt(q.agreement)}`),
-        ...policies.map(r => `policy ${r.policyId}: ${r.routes} routes, by reason ${JSON.stringify(r.byReason)}, fallback ${r.fallbackApplied}, pinned ${r.pinned}, labelled ${r.labelled} ${JSON.stringify(r.outcomes)}`),
-      ];
-      print({ questions, policies }, lines.length ? lines.join("\n") : `no decisions or routes in ${join(home, "shadow")}`);
+      show({ questions, policies }, () => shadowReportText({ questions, policies }, join(home, "shadow"), policy));
       return EXIT.ok;
     }
     case "providers": {
       noPositional(p);
       const config = await loadConfig(home);
       const list = Object.values(config.providers).map(({ name, kind, model, onPrem, endpoint }) => ({ name, kind, model, onPrem, endpoint, default: name === config.default }));
-      print(list, list.map(x => `${x.name}${x.default ? " (default)" : ""}: ${x.kind} ${x.model} ${x.onPrem ? "on-prem" : "off-prem"} ${x.endpoint}`).join("\n"));
+      show(list, () => providersReport(list, policy));
       return EXIT.ok;
     }
   }

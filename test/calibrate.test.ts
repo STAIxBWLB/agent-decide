@@ -61,7 +61,11 @@ test("AC5: the CLI previews without --confirm and appends exactly one record wit
     const out: string[] = [], io = { out: (s: string) => out.push(s), err: () => {}, env: { ADEC_HOME: home } };
     const args = ["calibrate", "--question", join(home, "q.json"), "--set", join(home, "set.jsonl")];
     expect(await main(args, io)).toBe(EXIT.ok);
-    expect(out.at(-1)).toContain("preview only");
+    expect(out.at(-1)).toContain("Preview only");
+    // The next step is the same command, complete and copyable, plus --confirm.
+    // Long commands wrap with shell continuations and never split a token; joined back it is the full command.
+    const next = out.at(-1)!.split("\n").slice(out.at(-1)!.split("\n").findIndex(l => /^\s+(→|->) /.test(l))).join("\n").replace(/ \\\n\s+/g, " ").replace(/^\s+(→|->)\s+/, "");
+    expect(next).toBe(`adec calibrate --question ${join(home, "q.json")} --set ${join(home, "set.jsonl")} --confirm`);
     expect(existsSync(join(home, "calibration", "fits.jsonl"))).toBe(false);
     expect(await main([...args, "--confirm", "--json"], io)).toBe(EXIT.ok);
     expect(JSON.parse(out.at(-1)!).saved).toBe(true);

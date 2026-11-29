@@ -26,7 +26,7 @@ test("package fixtures v1 (color, markers, wrap, error-line) pass from the insta
     expect(markerCell(m.name as MarkerName, false)).toBe(m.utf8);
     expect(markerCell(m.name as MarkerName, true)).toBe(m.ascii);
   }
-  for (const w of fixture("wrap.json")) expect(wrap(w.input, w.columns, w.hang)).toEqual(w.expected);
+  for (const w of fixture("wrap.json")) expect(wrap(w.input, w.columns, w.hang, undefined, undefined, w.split)).toEqual(w.expected);
   for (const e of fixture("error-line.json")) expect(errorLine(e.tool, e.what, e.why, e.options, e.columns)).toEqual(e.expected);
 });
 

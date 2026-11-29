@@ -18,7 +18,11 @@ export interface ProviderConfig {
   timeoutMs: number;
   maxStateChars: number;
 }
-export interface Config { providers: Record<string, ProviderConfig>; default?: string }
+export interface Config {
+  providers: Record<string, ProviderConfig>; default?: string;
+  /** adec serve checkpoints route pins to ADEC_HOME/runtime/route-pins.json (hashed keys only). Default false. */
+  persistRoutePins?: boolean;
+}
 
 export const DEFAULT_TIMEOUT_MS = 4000;
 export const DEFAULT_MAX_STATE_CHARS = 8000;
@@ -92,13 +96,15 @@ export function checkProvider(provider: ProviderConfig): ProviderConfig {
 export function parseConfig(raw: unknown): Config {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail("file", "expected a JSON object with \"providers\"");
   const c = raw as Record<string, unknown>;
-  const unknown = Object.keys(c).filter(k => k !== "providers" && k !== "default");
-  if (unknown.length) fail("file", `remove ${unknownFields(unknown, ["providers", "default"])}`);
+  const top = ["providers", "default", "persistRoutePins"];
+  const unknown = Object.keys(c).filter(k => !top.includes(k));
+  if (unknown.length) fail("file", `remove ${unknownFields(unknown, top)}`);
+  if (c.persistRoutePins !== undefined && typeof c.persistRoutePins !== "boolean") fail("persistRoutePins", "give true or false");
   if (typeof c.providers !== "object" || c.providers === null || Array.isArray(c.providers)) fail("providers", "expected an object of named providers");
   const providers: Record<string, ProviderConfig> = {};
   for (const [name, value] of Object.entries(c.providers)) providers[name] = parseProvider(name, value);
   if (c.default !== undefined && (typeof c.default !== "string" || !Object.hasOwn(providers, c.default))) fail("default", "name one of the configured providers");
-  return c.default === undefined ? { providers } : { providers, default: c.default as string };
+  return { providers, ...(c.default === undefined ? {} : { default: c.default as string }), ...(c.persistRoutePins === undefined ? {} : { persistRoutePins: c.persistRoutePins as boolean }) };
 }
 
 export async function loadConfig(home = adecHome()): Promise<Config> {

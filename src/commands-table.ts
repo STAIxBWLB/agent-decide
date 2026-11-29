@@ -153,12 +153,12 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     name: "serve", group: "servers",
-    usage: "serve [--port <n>] [--host 127.0.0.1|::1]",
+    usage: "serve [--port <n>] [--host 127.0.0.1|::1] [--persist-pins]",
     summary: "run the loopback HTTP server",
-    options: { "--port": "value", "--host": "value" },
-    flags: { "--port": "port to listen on, 0 to 65535", "--host": "loopback address to bind" },
+    options: { "--port": "value", "--host": "value", "--persist-pins": "flag" },
+    flags: { "--port": "port to listen on, 0 to 65535", "--host": "loopback address to bind", "--persist-pins": "keep route pins across restarts (hashed keys)" },
     examples: ["adec serve --port 8740"],
-    details: "Endpoints /v1/systemone, /v1/route and /v1/health; no authentication, loopback only. SIGHUP reloads configuration, policies and fits; SIGINT stops.",
+    details: "Endpoints /v1/systemone, /v1/route, /v1/shadow/label and /v1/health; no authentication, loopback only. SIGHUP reloads configuration, policies and fits; SIGINT or SIGTERM stops. With --persist-pins, SIGHUP, SIGINT and SIGTERM write ADEC_HOME/runtime/route-pins.json.",
   },
   {
     name: "mcp", group: "servers",

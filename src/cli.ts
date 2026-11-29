@@ -241,10 +241,14 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const portRaw = p.values["--port"];
       const port = portRaw === undefined ? undefined : Number(portRaw);
       if (port !== undefined && !Number.isInteger(port)) throw new UsageError("serve: --port must be an integer from 0 to 65535");
-      const s = await serve({ home, ...(port === undefined ? {} : { port }), ...(p.values["--host"] === undefined ? {} : { host: p.values["--host"] }), log: line => io.err(serveLog(line, policy)) });
-      const reload = () => { void s.reload(); };
+      const s = await serve({
+        home, ...(port === undefined ? {} : { port }), ...(p.values["--host"] === undefined ? {} : { host: p.values["--host"] }),
+        ...(p.flags.has("--persist-pins") ? { persistPins: true } : {}), log: line => io.err(serveLog(line, policy)),
+      });
+      // SIGHUP checkpoints the pins (when persistence is on), then reloads.
+      const reload = () => { void s.checkpoint().then(() => s.reload()); };
       // Handlers go in before the listening line: a supervisor may signal as soon as it reads it.
-      const stopped = new Promise<void>(resolve => { const stop = () => { process.off("SIGHUP", reload); s.stop(); resolve(); }; process.once("SIGINT", stop); process.once("SIGTERM", stop); });
+      const stopped = new Promise<void>(resolve => { const stop = () => { process.off("SIGHUP", reload); void s.checkpoint().finally(() => { s.stop(); resolve(); }); }; process.once("SIGINT", stop); process.once("SIGTERM", stop); });
       process.on("SIGHUP", reload);
       // Printed whole, never wrapped: a supervisor reads this line.
       io.out(serveListening(s.url, VERSION, process.pid));
@@ -308,7 +312,7 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
   } catch (e) {
     if (e instanceof UsageError) {
       const spec = e instanceof CommandUsageError ? e.spec : undefined;
-      io.err(usageErrorText(e.message, e instanceof CommandUsageError ? (spec ? { usage: spec.usage, help: spec.name } : {}) : undefined, policy));
+      io.err(usageErrorText(e.message, e instanceof CommandUsageError ? (spec ? { usage: spec.usage, help: spec.name } : {}) : undefined, policy, e.next));
       return EXIT.usage;
     }
     io.err(errorText(`unexpected error (${e instanceof Error ? e.name : "unknown"}); rerun with the same arguments and report the command if it repeats`, policy));

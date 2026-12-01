@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { applyEntry, planEntry, resolveHostPaths } from "@staix/agent-hosts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,6 +40,42 @@ test("AC2: a preview writes nothing, for every host and the console", async () =
   const human = await cli(env, ["setup", "claude"]);
   expect(human.out).toContain("Nothing was written");
   expect(human.out).toContain("adec setup claude --apply");
+});
+
+test("setup reports suite ownership in preview and apply without changing files", async () => {
+  const { base, env } = sandbox();
+  const suiteEnv = { ...env, AGENT_SUITE_HOME: join(base, "suite") };
+  const receiptDir = join(suiteEnv.AGENT_SUITE_HOME, "receipts");
+  mkdirSync(receiptDir, { recursive: true, mode: 0o700 });
+  const paths = resolveHostPaths({ home: env.HOME, env: suiteEnv, hosts: ["claude"] });
+  const plan = planEntry({ host: "claude", paths, name: "adec", owner: "asuite", entry: { command: "adec", args: ["mcp"] } });
+  if (plan.change === "refused") throw new Error(plan.reason);
+  applyEntry(plan, { receiptDir, env: suiteEnv });
+  const before = snapshot(base);
+  for (const flags of [[], ["--apply"]]) {
+    const json = await cli(suiteEnv, ["setup", "claude", ...flags, "--json"]);
+    expect(json.code).toBe(EXIT.error);
+    expect(JSON.parse(json.out).items[0]).toMatchObject({ change: "refused", code: "suite-managed" });
+    const human = await cli(suiteEnv, ["setup", "claude", ...flags]);
+    expect(human.out).toContain("suite-managed");
+  }
+  expect(snapshot(base)).toEqual(before);
+});
+
+test("Kimi setup reads KIMI_CODE_HOME literally", async () => {
+  const { base, env } = sandbox();
+  const custom = join(base, "custom-kimi");
+  for (const override of [` ${custom}`, " "]) {
+    const refused = await cli({ ...env, KIMI_CODE_HOME: override }, ["setup", "kimi", "--json"]);
+    expect(refused.code).toBe(EXIT.error);
+    expect(JSON.parse(refused.out).items[0]).toMatchObject({ change: "refused", code: "relative-override" });
+  }
+  for (const [override, directory] of [["", join(env.HOME, ".kimi-code")], [custom, custom]] as const) {
+    const preview = await cli({ ...env, KIMI_CODE_HOME: override }, ["setup", "kimi", "--json"]);
+    expect(preview.code).toBe(EXIT.ok);
+    expect(JSON.parse(preview.out).items[0]).toMatchObject({ change: "add", file: join(directory, "mcp.json") });
+  }
+  expect(snapshot(base)).toEqual({});
 });
 
 test("AC2: --apply writes receipted entries for each host; --undo restores the prior file bytes", async () => {

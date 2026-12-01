@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { errorLine, markerCell, resolveColor, wrap, type MarkerName } from "@staix/cli-output";
+import { cellWidth, errorLine, markerCell, Report, resolveColor, terminalText, wrap, type MarkerName } from "@staix/cli-output";
 import { EXIT, main, type Io } from "../src/cli.ts";
 import { tempDir } from "./fakes.ts";
 
 const FIXTURES = join(import.meta.dir, "..", "node_modules", "@staix", "cli-output", "fixtures", "v1");
-const fixture = (name: string): any[] => JSON.parse(readFileSync(join(FIXTURES, name), "utf8"));
+const fixture = <T = any[]>(name: string): T => JSON.parse(readFileSync(join(FIXTURES, name), "utf8"));
 const ESC = "\x1b";
 
 /** Run main with captured streams; `terminal` marks which streams are TTYs. */
@@ -26,9 +26,55 @@ test("package fixtures v1 (color, markers, wrap, error-line) pass from the insta
     expect(markerCell(m.name as MarkerName, false)).toBe(m.utf8);
     expect(markerCell(m.name as MarkerName, true)).toBe(m.ascii);
   }
-  for (const w of fixture("wrap.json")) expect(wrap(w.input, w.columns, w.hang)).toEqual(w.expected);
+  for (const w of fixture("wrap.json")) expect(wrap(w.input, w.columns, w.hang, undefined, undefined, w.split)).toEqual(w.expected);
   for (const e of fixture("error-line.json")) expect(errorLine(e.tool, e.what, e.why, e.options, e.columns)).toEqual(e.expected);
 });
+
+test("package width and terminal text fixtures pass from the installed package", () => {
+  for (const c of fixture("width.json")) {
+    expect({ id: c.id, cells: cellWidth(c.text) }).toEqual({ id: c.id, cells: c.cells });
+  }
+  for (const c of fixture("text.json")) {
+    expect({ id: c.id, text: terminalText(c.input, c.options) }).toEqual({ id: c.id, text: c.expected });
+  }
+});
+
+type ReportFixture = {
+  input: {
+    columns?: number;
+    ascii: boolean;
+    styles?: NonNullable<ConstructorParameters<typeof Report>[2]>["styles"];
+    reportOptions?: ConstructorParameters<typeof Report>[2];
+    sanitizer?: "quote-headers";
+    operations: (
+      | { op: "line"; text: string }
+      | { op: "append"; lines: Parameters<Report["append"]>[0] }
+      | { op: "table"; head: Parameters<Report["table"]>[0]; rows: Parameters<Report["table"]>[1]; flexible?: number; options?: Parameters<Report["table"]>[3] }
+    )[];
+  };
+  plain: string[];
+  colored: string[];
+};
+
+for (const name of ["legacy-split", "table-compat", "empty-style"]) {
+  test(`package report fixture: ${name}`, () => {
+    const { input, plain, colored } = fixture<ReportFixture>(`report/${name}.json`);
+    const sanitize = input.sanitizer === "quote-headers"
+      ? (text: string) => text.replace(/^(?=\s*(\[agent-hub\b|--- from ))/gim, "> ")
+      : undefined;
+    const report = new Report(input.columns, input.ascii, { sanitize, styles: input.styles, ...input.reportOptions });
+    for (const operation of input.operations) {
+      switch (operation.op) {
+        case "line": report.line(operation.text); break;
+        case "append": report.append(operation.lines); break;
+        case "table": report.table(operation.head, operation.rows, operation.flexible, operation.options); break;
+        default: throw new Error(`Unsupported report operation in ${name}`);
+      }
+    }
+    expect(report.render(false)).toEqual(plain);
+    expect(report.render(true)).toEqual(colored);
+  });
+}
 
 test("conformance 1: golden help with color off and with --color=always", async () => {
   const off = await run(["help"]);

@@ -164,10 +164,20 @@ test("#18: advertised schemas name every nested field; valid calls pass them and
     expect(JSON.parse(by.get(3).result.content[0].text)).toMatchObject({ choice: "implement" });
     expect(by.get(4).result.isError).toBeUndefined();
     expect(JSON.parse(by.get(4).result.content[0].text)).toHaveProperty("alias");
+    // mcp-stdio 0.5.0: the refusal names the unknown field and lists the fields accepted at that level.
+    const allowed = [
+      "question: unknown argument: extra; allowed: questionId, instructions, options",
+      "unknown argument: extra; allowed: id, description",
+      "request: unknown argument: extra; allowed: policyId, turnId, evidence, constraints, candidates",
+      "constraints: unknown argument: extra; allowed: contextTokens, pii, private, explicit, current",
+      "current: unknown argument: extra; allowed: alias, effort",
+    ];
     for (const [i, [name, a]] of bad.entries()) {
       expect(refusal(schema(name), a)).toEndWith("extra");
       // #13 agent-decide-ask-object / -route-object: the core refuses the unknown nested field with -32602.
-      expect(by.get(10 + i).error.code).toBe(-32602);
+      const error = by.get(10 + i).error;
+      expect(error.code).toBe(-32602);
+      expect(JSON.stringify(error)).toContain(allowed[i]!);
     }
   } finally { ok.stop(); }
 });

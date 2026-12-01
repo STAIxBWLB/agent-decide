@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { applyEntry, planEntry, resolveHostPaths } from "@staix/agent-hosts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, EXIT, type Io } from "../src/cli.ts";
 import { UsageError } from "../src/contract.ts";
@@ -15,9 +15,9 @@ function sandbox() {
   for (const d of Object.values(env)) mkdirSync(d, { recursive: true });
   return { base, env };
 }
-const snapshot = (dir: string): Record<string, string> => {
-  const out: Record<string, string> = {};
-  const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else out[p] = readFileSync(p, "utf8"); } };
+const snapshot = (dir: string): Record<string, Buffer> => {
+  const out: Record<string, Buffer> = {};
+  const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else out[p] = readFileSync(p); } };
   walk(dir);
   return out;
 };
@@ -42,15 +42,18 @@ test("AC2: a preview writes nothing, for every host and the console", async () =
   expect(human.out).toContain("adec setup claude --apply");
 });
 
+function writeSuiteReceipt(receiptDir: string, env: Record<string, string>): void {
+  mkdirSync(receiptDir, { recursive: true, mode: 0o700 });
+  const paths = resolveHostPaths({ home: env.HOME!, env, hosts: ["claude"] });
+  const plan = planEntry({ host: "claude", paths, name: "adec", owner: "asuite", entry: { command: "adec", args: ["mcp"] } });
+  if (plan.change === "refused") throw new Error(plan.reason);
+  applyEntry(plan, { receiptDir, env });
+}
+
 test("setup reports suite ownership in preview and apply without changing files", async () => {
   const { base, env } = sandbox();
   const suiteEnv = { ...env, AGENT_SUITE_HOME: join(base, "suite") };
-  const receiptDir = join(suiteEnv.AGENT_SUITE_HOME, "receipts");
-  mkdirSync(receiptDir, { recursive: true, mode: 0o700 });
-  const paths = resolveHostPaths({ home: env.HOME, env: suiteEnv, hosts: ["claude"] });
-  const plan = planEntry({ host: "claude", paths, name: "adec", owner: "asuite", entry: { command: "adec", args: ["mcp"] } });
-  if (plan.change === "refused") throw new Error(plan.reason);
-  applyEntry(plan, { receiptDir, env: suiteEnv });
+  writeSuiteReceipt(join(suiteEnv.AGENT_SUITE_HOME, "receipts"), suiteEnv);
   const before = snapshot(base);
   for (const flags of [[], ["--apply"]]) {
     const json = await cli(suiteEnv, ["setup", "claude", ...flags, "--json"]);
@@ -61,6 +64,43 @@ test("setup reports suite ownership in preview and apply without changing files"
   }
   expect(snapshot(base)).toEqual(before);
 });
+
+test.each(["suite-managed", "relative-override", "invalid-receipt"])(
+  "setup undo preserves the config and receipts for %s",
+  async code => {
+    const { base, env } = sandbox();
+    const suiteEnv = { ...env, AGENT_SUITE_HOME: join(base, "suite") };
+    const receiptDir = join(suiteEnv.AGENT_SUITE_HOME, "receipts");
+    expect((await cli(suiteEnv, ["setup", "claude", "--apply"])).code).toBe(EXIT.ok);
+    writeSuiteReceipt(receiptDir, suiteEnv);
+
+    const [name] = readdirSync(receiptDir).filter(file => file.startsWith("entry-"));
+    if (!name) throw new Error("Expected an asuite receipt");
+    const receipt = join(receiptDir, name);
+    const linkedTarget = join(base, "linked-receipt.json");
+    if (code === "invalid-receipt") {
+      renameSync(receipt, linkedTarget);
+      symlinkSync(linkedTarget, receipt);
+    }
+    const undoEnv = code === "relative-override" ? { ...suiteEnv, AGENT_SUITE_HOME: "relative-suite-home" } : suiteEnv;
+    const before = snapshot(base);
+    const refused = await cli(undoEnv, ["setup", "claude", "--undo", "--json"]);
+    expect(refused.code).toBe(EXIT.error);
+    const item = JSON.parse(refused.out).items[0];
+    expect(item).toMatchObject({ change: "refused", code });
+    if (code === "suite-managed") expect(item.reason).toContain("run asuite sync");
+    expect(snapshot(base)).toEqual(before);
+
+    const noReceiptEnv = { ...undoEnv, ADEC_HOME: join(base, "fresh-adec") };
+    const noReceipt = await cli(noReceiptEnv, ["setup", "claude", "--undo", "--json"]);
+    expect(noReceipt.code).toBe(EXIT.ok);
+    expect(JSON.parse(noReceipt.out).items[0]).toMatchObject({ change: "unchanged", code: "no-receipt" });
+    const human = await cli(noReceiptEnv, ["setup", "claude", "--undo"]);
+    expect(human.out).toContain("claude: unchanged (no-receipt)");
+    expect(snapshot(base)).toEqual(before);
+    if (code === "invalid-receipt") expect(readlinkSync(receipt)).toBe(linkedTarget);
+  },
+);
 
 test("Kimi setup reads KIMI_CODE_HOME literally", async () => {
   const { base, env } = sandbox();

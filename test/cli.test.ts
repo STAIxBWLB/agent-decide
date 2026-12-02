@@ -303,3 +303,13 @@ test("#29: a known next command is its own arrow line; the library message is un
   expect(other.code).toBe(EXIT.usage);
   expect(other.err).not.toMatch(/->|→/);
 });
+
+test("#39: idle exit requires a socket and a positive integer within the timer range", async () => {
+  const s = setup("http://127.0.0.1:9");
+  expect(await main(["mcp", "--idle-exit-ms", "10"], s.io)).toBe(EXIT.usage);
+  expect(s.err.at(-1)).toContain("requires --listen");
+  for (const value of ["0", "-1", "0.5", "NaN", "2147483648"]) {
+    expect(await main(["mcp", "--listen", "/unused.sock", "--idle-exit-ms", value], s.io)).toBe(EXIT.usage);
+    expect(s.err.at(-1)).toContain("--idle-exit-ms");
+  }
+});

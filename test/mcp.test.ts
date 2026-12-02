@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 import { ResultTooLarge, runTranscripts, type Tool, type TranscriptCase, type TranscriptResult } from "@staix/mcp-stdio";
+import pkg from "../package.json" with { type: "json" };
 import { main } from "../src/cli.ts";
 import { FRAME_BYTES, serveOptions } from "../src/mcp.ts";
 import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
@@ -186,7 +188,7 @@ const FIXTURES = join(import.meta.dir, "..", "node_modules", "@staix", "mcp-stdi
 const cases = (file: string): (TranscriptCase & { tools?: Tool[]; frameBytes?: number; handlerNames?: string[] })[] =>
   readFileSync(join(FIXTURES, file), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
 
-test("#13: package transcripts core, agent-decide and agent-decide-protocol pass against adec's options", async () => {
+test.each(["stdio", "socket"] as const)("#13: package transcripts match over %s", async transport => {
   const home = join(tempDir(), "nonexistent");
   const base = { ...serveOptions(home), version: "0.0.0" };
   // core.jsonl exercises the core itself with its recorded fixture server (echo/fail/named/large, 512-byte frame, 180-byte
@@ -198,8 +200,8 @@ test("#13: package transcripts core, agent-decide and agent-decide-protocol pass
     handlers: { echo: a => a, fail: () => { throw new Error("fixture failure"); }, named: () => { throw new Named(); }, large: () => "x".repeat(1024) },
     limits: { frameBytes: 512, resultBytes: 256, toolFrameBytes: name => (name === "echo" ? 180 : undefined) },
     failureText: e => (e instanceof Named ? "named failure" : e instanceof ResultTooLarge ? "too large" : undefined),
-  });
-  const conformance = await runTranscripts(base);
+  }, transport);
+  const conformance = await runTranscripts(base, transport);
   const own: TranscriptResult[] = [];
   for (const file of ["agent-decide.jsonl", "agent-decide-protocol.jsonl"]) for (const c of cases(file)) {
     // The recordings predate closed nested schemas; 0.4.0 refuses a bare nested object at start, and its expected output
@@ -208,7 +210,7 @@ test("#13: package transcripts core, agent-decide and agent-decide-protocol pass
       .map(([k, v]) => [k, v.type === "object" && !("properties" in v) && !("additionalProperties" in v) ? { ...v, additionalProperties: false } : v])) } });
     const recorded = c.tools ? c.tools.map(close) : base.tools;
     const handlers = c.handlerNames ? Object.fromEntries(c.handlerNames.map(n => [n, base.handlers[n]!])) : base.handlers;
-    own.push(...await runTranscripts([c], { ...base, tools: recorded, handlers, limits: { ...base.limits, frameBytes: c.frameBytes ?? FRAME_BYTES } }));
+    own.push(...await runTranscripts([c], { ...base, tools: recorded, handlers, limits: { ...base.limits, frameBytes: c.frameBytes ?? FRAME_BYTES } }, transport));
   }
   expect(own).toHaveLength(12);
   expect(core).toHaveLength(11);
@@ -229,3 +231,56 @@ test("#13: adec keeps its own limits on the core: 1 MiB frame, a 200000-char sta
   expect(answer.result.isError).toBe(true);
   expect(answer.result.content[0].text).toStartWith("configuration:");
 });
+
+test("#39 AC2: one CLI socket listener keeps homes and shadow records session-local", async () => {
+  const fake = fakeServer(() => systemOneAnswer({ implement: 0.8, review: 0.1, plan: 0.1 }));
+  const dir = tempDir();
+  const socket = join(dir, "s");
+  const proc = Bun.spawn([process.execPath, join(import.meta.dir, "..", "bin", "adec.js"), "mcp", "--listen", socket, "--idle-exit-ms", "1500"], {
+    env: { ...process.env, ADEC_HOME: join(dir, "backend") }, stdout: "pipe", stderr: "pipe",
+  });
+  try {
+    for (let i = 0; i < 200 && !existsSync(socket) && proc.exitCode === null; i++) await Bun.sleep(10);
+    if (!existsSync(socket)) {
+      proc.kill();
+      throw new Error(`MCP socket did not start: ${await new Response(proc.stderr).text()}`);
+    }
+    const call = (id: number, name: string, args: unknown = {}) =>
+      ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+    const exchange = async (name: string, relativeHome: string, useHome = false) => {
+      const cwd = join(dir, name), home = join(cwd, relativeHome);
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, "config.json"), JSON.stringify({
+        providers: { [name]: { kind: "systemone", endpoint: fake.url, model: "fake-1.0", onPrem: true } },
+      }));
+      const env = useHome ? { HOME: cwd } : { ADEC_HOME: relativeHome, HOME: join(dir, "unused") };
+      const requests = [
+        { v: 1, tool: "adec", version: pkg.version, cwd, env, pid: process.pid },
+        { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {} } },
+        { jsonrpc: "2.0", method: "notifications/initialized" },
+        call(2, "adec_models"),
+        call(3, "adec_ask", { question: { ...question, questionId: name }, state: "s" }),
+        call(4, "adec_shadow_report"),
+      ];
+      const client = createConnection(socket);
+      client.end(requests.map(value => JSON.stringify(value) + "\n").join(""));
+      const chunks: Buffer[] = [];
+      for await (const chunk of client) chunks.push(chunk);
+      const results = Buffer.concat(chunks).toString().trim().split("\n").map(line => JSON.parse(line));
+      const result = (id: number) => JSON.parse(results.find(m => m.id === id).result.content[0].text);
+      expect(result(2).map((provider: { name: string }) => provider.name)).toEqual([name]);
+      expect(result(3)).toMatchObject({ choice: "implement" });
+      expect(result(4)).toMatchObject({ questions: [{ questionId: name, decisions: 1 }], policies: [] });
+    };
+    await Promise.all([exchange("alpha", "first"), exchange("beta", "second")]);
+    await exchange("gamma", ".adec", true);
+    expect(await proc.exited).toBe(0);
+    expect(existsSync(socket)).toBe(false);
+    expect(await new Response(proc.stdout).text()).toBe("");
+  } finally {
+    if (proc.exitCode === null) proc.kill();
+    await proc.exited;
+    fake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 10_000);

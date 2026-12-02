@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MCP (#39): `adec mcp --listen <socket>` supports shared Unix socket sessions with independent homes and optional idle exit. `adec manifest --json` describes the shared server and its tools to agent-suite.
 - MCP: `@staix/mcp-stdio` 1.2.1 (exact pin, was 0.4.0). An unknown `adec_ask` or `adec_route` argument is still refused with -32602, and the message now also lists the fields accepted at that level (for example `constraints: unknown argument: extra; allowed: contextTokens, pii, private, explicit, current`). Field names only, never values.
 - Pin `@staix/cli-output` to 0.1.5. Terminal output strips a stray escape and the full character that follows it, including astral characters. Check the published wrapping, width, text and report fixtures.
 - Setup dependency: pin `@staix/agent-hosts` to 0.6.0. Setup preview and apply report `suite-managed` for entries owned by asuite. When an adec receipt exists, undo refuses entries owned by asuite, a relative suite home override, and unreadable suite receipts, including symlinks. Kimi setup reads `KIMI_CODE_HOME` literally, with an empty value falling back to the default directory.

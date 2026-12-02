@@ -1,15 +1,16 @@
+import { resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { serve, type ServeOptions } from "@staix/mcp-stdio";
+import { listen, serve, type Handler, type ServeOptions, type SessionContext } from "@staix/mcp-stdio";
 import { loadFits, modelsReport } from "./calibrate.ts";
-import { loadConfig, selectProvider } from "./config.ts";
+import { adecHome, loadConfig, selectProvider } from "./config.ts";
 import { parseMinMargin, parseQuestion, UsageError } from "./contract.ts";
 import { decide } from "./decide.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
-import { VERSION } from "./serve.ts";
+import pkg from "../package.json" with { type: "json" };
 import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
-/** Stdio MCP through @staix/mcp-stdio (#13): this file holds only the tool table, the handlers and the options. */
+/** MCP through @staix/mcp-stdio (#13): this file holds only the tool table, the handlers and the options. */
 export const FRAME_BYTES = 1024 * 1024;
 const str = { type: "string" } as const;
 const bool = { type: "boolean" } as const;
@@ -44,9 +45,11 @@ export const TOOLS = [
 ] as const;
 
 /** Tool handlers. The core checks arguments against TOOLS first; values still go through the CLI's parse/check functions. */
-export function handlers(home: string): Record<string, (a: Record<string, unknown>) => Promise<unknown>> {
+export function handlers(stdioHome?: string): Record<string, Handler> {
+  const sessionHome = (ctx: SessionContext) => stdioHome ?? resolve(ctx.cwd, adecHome(ctx.env));
   return {
-    async adec_ask(raw) {
+    async adec_ask(raw, ctx) {
+      const home = sessionHome(ctx);
       const a = raw;
       if (a.provider !== undefined && typeof a.provider !== "string") throw new UsageError("adec_ask: provider must be a provider name");
       const config = await loadConfig(home);
@@ -54,26 +57,31 @@ export function handlers(home: string): Record<string, (a: Record<string, unknow
       return decide({ question: parseQuestion(a.question), state: a.state as string, ...(a.pii === undefined ? {} : { pii: a.pii as boolean }),
         ...(a.minMargin === undefined ? {} : { minMargin: parseMinMargin(a.minMargin) }) }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
     },
-    async adec_route(raw) {
+    async adec_route(raw, ctx) {
+      const home = sessionHome(ctx);
       const request = parseRouteRequest(raw.request);
       const config = await loadConfig(home);
       const policy = await loadPolicy(home, request.policyId, config);
       return route(request, policy, selectProvider(config, policy.provider), { shadowDir: shadowDir(home) });
     },
-    async adec_models() { return modelsReport(await loadConfig(home), await loadFits(home)); },
-    async adec_shadow_label(raw) {
-      return labelOutcome(shadowDir(home), raw.id as string, raw.label as string);
+    async adec_models(_raw, ctx) {
+      const home = sessionHome(ctx);
+      return modelsReport(await loadConfig(home), await loadFits(home));
     },
-    async adec_shadow_report() {
+    async adec_shadow_label(raw, ctx) {
+      return labelOutcome(shadowDir(sessionHome(ctx)), raw.id as string, raw.label as string);
+    },
+    async adec_shadow_report(_raw, ctx) {
+      const home = sessionHome(ctx);
       return { questions: await shadowReport(shadowDir(home)), policies: await routeReport(shadowDir(home)) };
     },
   };
 }
 
 /** Options for the shared core: adec's 1 MiB frame, its state bound, unbounded results and the CLI's usage messages. */
-export function serveOptions(home: string): Omit<ServeOptions, "input" | "output" | "close"> {
+export function serveOptions(home?: string): Omit<ServeOptions, "input" | "output" | "close"> {
   return {
-    name: "adec", version: VERSION, tools: TOOLS, handlers: handlers(home),
+    name: "adec", version: pkg.version, tools: TOOLS, handlers: handlers(home),
     // As before the migration, only the 1 MiB frame bounds strings (a state may be up to maxStateChars 200000) and results
     // are not capped (a large shadow report). The core's defaults (64 KiB frame, 65536-unit strings, 256 KiB result) are smaller.
     limits: { frameBytes: FRAME_BYTES, defaultStringLength: FRAME_BYTES, resultBytes: Infinity },
@@ -85,4 +93,24 @@ export function serveOptions(home: string): Omit<ServeOptions, "input" | "output
 /** Serve until input ends. stdout carries protocol messages only. */
 export async function serveMcp(home: string, input?: Readable, output?: Writable): Promise<void> {
   await serve({ ...serveOptions(home), ...(input ? { input } : {}), ...(output ? { output } : {}) });
+}
+
+export function listenMcp(socket: string, idleExitMs?: number): Promise<void> {
+  return listen({ ...serveOptions(), socket, ...(idleExitMs === undefined ? {} : { idleExitMs }) });
+}
+
+export function manifest() {
+  return {
+    name: pkg.name,
+    version: pkg.version,
+    mcp: {
+      server: "adec",
+      shared: true,
+      env: ["ADEC_HOME", "HOME"],
+      tools: TOOLS.map(({ name }) => ({
+        name,
+        ...(name === "adec_models" || name === "adec_shadow_report" ? { readOnly: true } : {}),
+      })),
+    },
+  };
 }

@@ -1,3 +1,4 @@
+import type { manifest } from "./mcp.ts";
 // The one human-output module (#10, CLI output standard v1 via @staix/cli-output). Color, markers, wrapping and
 // error lines come from the package; no other file in src/ imports it or writes terminal codes (scripts/check-boundary.ts).
 import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolveColor, streamEnv, streamWidth, wrap, type Span } from "@staix/cli-output";
@@ -302,4 +303,15 @@ export function serveListening(url: string, version: string, pid: number): strin
 export function warningText(what: string, why: string, policy: OutputPolicy): string {
   const marker = policy.tty.err ? `${markerCell("warn", policy.ascii)} ` : "";
   return paint([{ text: marker, role: "warning" }, { text: `${TOOL}: warning: ${what}: ${why}` }], policy.color.err);
+}
+
+export function manifestReportText(value: ReturnType<typeof manifest>, policy: OutputPolicy): string {
+  const { mcp } = value;
+  return done(report(policy)
+    .header("adec", "manifest", value.version)
+    .kv([["name", value.name]])
+    .section("MCP")
+    .kv([["server", mcp.server], ["shared", String(mcp.shared)], ["env", mcp.env.join(", ")]])
+    .section("Tools")
+    .table(["name", "read only"], mcp.tools.map(tool => [tool.name, tool.readOnly ? "yes" : "no"]), 0), policy);
 }

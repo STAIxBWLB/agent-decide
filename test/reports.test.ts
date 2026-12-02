@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXIT, main, type Io } from "../src/cli.ts";
 import { COMMANDS } from "../src/commands-table.ts";
+import { manifest } from "../src/mcp.ts";
 import * as o from "../src/output.ts";
 import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
 import * as s from "./report-samples.ts";
@@ -21,6 +22,7 @@ const families = (policy: o.OutputPolicy): [string, string][] => [
   ["route-no-candidate", o.routeReportText({ ...s.route, alias: null, effort: null, reason: "no_candidate" }, policy)],
   ["providers", o.providersReport(s.providers, policy)],
   ["models", o.modelsReportText(s.models, policy, s.NOW)],
+  ["manifest", o.manifestReportText({ ...manifest(), version: "0.0.0" }, policy)],
   ["shadow-label", o.labelledText({ id: s.ask.id, label: "accepted" }, policy)],
   ["predict", o.predictText(40, "preds.jsonl", policy)],
   ["shadow-report", o.shadowReportText(s.shadow, "/home/u/.adec/shadow", policy)],
@@ -125,6 +127,7 @@ test("conformance over every command: human output fits 80 columns, color on/off
       "shadow report": () => ["shadow", "report"],
       providers: () => ["providers"],
       models: () => ["models"],
+      manifest: () => ["manifest"],
     };
     // setup writes host files; its human report is covered in test/setup.test.ts with a sandboxed HOME.
     const exempt = new Set(["serve", "mcp", "setup"]); // long-running servers; serve's lines are tested in serve.test.ts, mcp stdout is the protocol

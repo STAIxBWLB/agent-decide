@@ -7,11 +7,11 @@ import { OUTCOME_WORDS, parseMinMargin, parseQuestion, UsageError } from "./cont
 import { decide } from "./decide.ts";
 import { compareRows, evaluate, parseCompareOptions, parseEvalOptions, parseLabelRows, parsePredictionRecords, parsePredictRows, parseResultRows, parseRows, predict, score, type EvalReport, type PredictionRecord } from "./eval.ts";
 import { readJsonBounded, readStdinBounded, readTextBounded } from "./io.ts";
-import { serveMcp } from "./mcp.ts";
+import { listenMcp, manifest, serveMcp } from "./mcp.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import {
-  askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, modelsReportText, outputPolicy, predictText, setupReportText,
+  askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, manifestReportText, modelsReportText, outputPolicy, predictText, setupReportText,
   providersReport, routeReportText, serveListening, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
 } from "./output.ts";
 import { serve, VERSION } from "./serve.ts";
@@ -265,7 +265,21 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
     }
     case "mcp": {
       noPositional(p);
-      await serveMcp(home);
+      const socket = p.values["--listen"], idle = p.values["--idle-exit-ms"];
+      if (idle !== undefined && socket === undefined) throw new CommandUsageError("mcp: --idle-exit-ms requires --listen", p.spec);
+      const idleExitMs = idle === undefined ? undefined : Number(idle);
+      if (idleExitMs !== undefined && (!Number.isInteger(idleExitMs) || idleExitMs < 1 || idleExitMs > 2_147_483_647)) {
+        throw new CommandUsageError("mcp: --idle-exit-ms must be a positive integer up to 2147483647", p.spec);
+      }
+      if (socket === undefined) await serveMcp(home);
+      else if (!socket.trim()) throw new CommandUsageError("mcp: give a socket path with --listen", p.spec);
+      else await listenMcp(socket, idleExitMs);
+      return EXIT.ok;
+    }
+    case "manifest": {
+      noPositional(p);
+      const value = manifest();
+      show(value, () => manifestReportText(value, policy));
       return EXIT.ok;
     }
     case "models": {

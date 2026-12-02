@@ -61,7 +61,7 @@ export function createConsolePlugin(home?: string): AdecConsolePlugin {
       capabilities: { actions: ["label"], inbox: true },
     },
     async open(ctx) {
-      const dir = home ?? adecHome();
+      const dir = home ?? adecHome(process.env);
       const forms = !!ctx.features?.includes("inbox.form");
       const js = await Bun.file(new URL("./panel.js", import.meta.url)).text();
       const shadow = shadowDir(dir);

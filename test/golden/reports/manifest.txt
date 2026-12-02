@@ -1,0 +1,15 @@
+ adec manifest  0.0.0
+  name:  @staix/agent-decide
+
+▸ MCP
+  server:  adec
+  shared:  true
+  env:     ADEC_HOME, HOME
+
+▸ Tools
+  NAME                READ ONLY
+  adec_ask            no
+  adec_route          no
+  adec_models         yes
+  adec_shadow_label   no
+  adec_shadow_report  yes

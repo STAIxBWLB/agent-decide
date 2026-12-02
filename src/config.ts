@@ -30,8 +30,8 @@ const CONFIG_BYTES = 64 * 1024, KEY_BYTES = 4096;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
-export function adecHome(env: Record<string, string | undefined> = process.env): string {
-  return env.ADEC_HOME || join(homedir(), ".adec");
+export function adecHome(env: Readonly<Record<string, string | undefined>>): string {
+  return env.ADEC_HOME || join(env.HOME || homedir(), ".adec");
 }
 
 function fail(where: string, fix: string): never {
@@ -107,7 +107,7 @@ export function parseConfig(raw: unknown): Config {
   return { providers, ...(c.default === undefined ? {} : { default: c.default as string }), ...(c.persistRoutePins === undefined ? {} : { persistRoutePins: c.persistRoutePins as boolean }) };
 }
 
-export async function loadConfig(home = adecHome()): Promise<Config> {
+export async function loadConfig(home: string): Promise<Config> {
   return parseConfig(await readJsonBounded(join(home, "config.json"), CONFIG_BYTES, "configuration"));
 }
 

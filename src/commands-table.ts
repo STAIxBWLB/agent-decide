@@ -162,10 +162,19 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     name: "mcp", group: "servers",
-    usage: "mcp",
-    summary: "run the stdio MCP server with the adec tools",
-    options: {}, flags: {}, examples: [],
-    details: "Tools adec_ask, adec_route, adec_models, adec_shadow_label and adec_shadow_report. stdout carries the protocol only.",
+    usage: "mcp [--listen <socket> [--idle-exit-ms <n>]]",
+    summary: "run MCP over stdio or a Unix socket",
+    options: { "--listen": "value", "--idle-exit-ms": "value" },
+    flags: { "--listen": "listen on a Unix socket", "--idle-exit-ms": "stop after n milliseconds without sessions" },
+    examples: ["adec mcp", "adec mcp --listen /tmp/adec.sock --idle-exit-ms 30000"],
+    details: "Stdio uses the launch environment. Socket sessions use their own ADEC_HOME or HOME. stdout carries the protocol only in stdio mode.",
+  },
+  {
+    name: "manifest", group: "servers",
+    usage: "manifest [--json]",
+    summary: "describe the package and its MCP tools",
+    options: json, flags: JSON_FLAG, examples: ["adec manifest --json"],
+    details: "Print the package version, shared MCP server, session environment keys and tool permissions.",
   },
 ];
 

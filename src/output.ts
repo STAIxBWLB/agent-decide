@@ -1,7 +1,7 @@
-import type { manifest } from "./mcp.ts";
 // The one human-output module (#10, CLI output standard v1 via @staix/cli-output). Color, markers, wrapping and
 // error lines come from the package; no other file in src/ imports it or writes terminal codes (scripts/check-boundary.ts).
 import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolveColor, streamEnv, streamWidth, wrap, type Span } from "@staix/cli-output";
+import type { manifest } from "./mcp.ts";
 
 export const TOOL = "adec";
 

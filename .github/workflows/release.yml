@@ -34,7 +34,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v head="## [$version]" 'index($0, head) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no '## [$version]' section with content; add it on main, then create the release with: gh release create $GITHUB_REF_NAME --verify-tag --notes-file <notes>"; exit 1; }
+          grep -q '[^[:space:]]' notes.md || { echo "Nothing was published. CHANGELOG.md has no '## [$version]' section with content. Add it on main, delete this tag (git push origin :refs/tags/$GITHUB_REF_NAME), and tag the merged commit."; exit 1; }
       - run: npm install -g npm@11.20.0
       - run: npm publish --access public
   github-release:

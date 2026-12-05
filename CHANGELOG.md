@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Pin `@staix/cli-output` to 0.1.6 (fixture cases for Indic conjuncts and Lam-Alef width; TypeScript behaviour unchanged).
+
 ## [0.2.0] - 2026-12-05
 
 - Show observed route outcome shares even below the gate label minimum, and return 422 when a sensitive proxy request passes the on-prem fence but has no eligible route.
@@ -18,7 +20,7 @@ First release.
 
 - MCP (#39): `adec mcp --listen <socket>` supports shared Unix socket sessions with independent homes and optional idle exit. `adec manifest --json` describes the shared server and its tools to agent-suite. Library: `adecHome(env)` and `loadConfig(home)` now require explicit arguments, replacing the implicit `process.env` and default-home arguments. MCP session home resolution falls back to `os.homedir()` only when both `ADEC_HOME` and `HOME` are unset or empty.
 - MCP: `@staix/mcp-stdio` 1.2.1 (exact pin, was 0.4.0). An unknown `adec_ask` or `adec_route` argument is still refused with -32602, and the message now also lists the fields accepted at that level (for example `constraints: unknown argument: extra; allowed: contextTokens, pii, private, explicit, current`). Field names only, never values.
-- Pin `@staix/cli-output` to 0.1.6 (fixture cases for Indic conjuncts and Lam-Alef width). Earlier: 0.1.5. Terminal output strips a stray escape and the full character that follows it, including astral characters. Check the published wrapping, width, text and report fixtures.
+- Pin `@staix/cli-output` to 0.1.5. Terminal output strips a stray escape and the full character that follows it, including astral characters. Check the published wrapping, width, text and report fixtures.
 - Setup dependency: pin `@staix/agent-hosts` to 0.6.0. Setup preview and apply report `suite-managed` for entries owned by asuite. When an adec receipt exists, undo refuses entries owned by asuite, a relative suite home override, and unreadable suite receipts, including symlinks. Kimi setup reads `KIMI_CODE_HOME` literally, with an empty value falling back to the default directory.
 - Setup (#19 T3): `adec setup <host|all|console> [--apply|--undo] [--root <dir>] [--json]` registers `adec mcp` with claude, codex, kimi, pi, qwen, jcode, opencode, gemini and agy through `@staix/agent-hosts` 0.3.0 (exact pin, imported only by `src/setup.ts`), and writes the agent-console manifest `$AGENTHUB_HOME/console/plugins/adec.json` with the plugin's sha256. Preview by default; receipts in `$ADEC_HOME/setup`; undo refuses an entry edited since apply. New `setup` help group and public `setup`. Other commands' output and exit codes are unchanged.
 - Console plugin (#19 T2): `@staix/agent-decide/ui-plugin` for `@staix/agent-console` Contract API 1 (conformance from `@staix/agent-console` 0.2.0, an exact-pinned devDependency; no runtime dependency). Models and Shadow panels on `ui.table`, `ui.bars`, `ui.spark`, `ui.row` and `ui.detail`; an inbox of unlabelled records with a label `VerbForm`, written through the `adec shadow label` checks with an optional `identitySha256` on the outcome record. `scripts/check-boundary.ts` refuses imports, style, HTML strings, eval, fetch and URLs in `src/ui/*.js`. CLI output and exit codes are unchanged.

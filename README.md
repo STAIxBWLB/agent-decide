@@ -54,7 +54,7 @@ Every command takes `--color=auto|always|never` (default `auto`: `NO_COLOR`, `FO
 - `adec models [--json]`: the registry view: providers with version and sha256, and per question the newest fit, `fitted` when it still applies or `stale` when the provider's model, version, kind or endpoint changed since.
 - `adec calibrate --question <file> --set <file> [--provider <name>] [--target-accuracy <x>] [--confirm] [--json]`: run the provider over a labelled set (same format as `eval`), fit a temperature and the smallest margin threshold whose answered rows reach the target accuracy (default 0.9). Rows split 70/30 by row hash: fit on 70%, report raw and calibrated accuracy, coverage, selective accuracy, ECE and Brier on 30%. At least 50 rows must get probabilities. Without `--confirm` it is a preview and writes nothing; with it the fit is appended to `$ADEC_HOME/calibration/fits.jsonl`; `ask` and MCP apply it from the next call, a running server after SIGHUP. A matching fit tempers the probabilities and margin, sets the threshold unless `--min-margin` is given (a fit with `minMargin: null` means no margin reached the target, so the question always abstains; a threshold of 1 still answers certain answers), and adds `calibration` to the decision. `eval` keeps reporting raw probabilities.
 - `adec route --request <file>|- [--json]`: choose a model alias and effort from a policy (below). Exit 0 with a pick (a fallback included), 3 with `no_candidate`. The CLI never pins.
-- `adec serve [--port <n>] [--host 127.0.0.1|::1] [--persist-pins]`: the loopback server (below). SIGHUP reloads configuration, policies and fits; SIGINT or SIGTERM stops. `--persist-pins` keeps route pins across restarts.
+- `adec serve [--port <n>] [--host 127.0.0.1|::1] [--persist-pins] [--proxy] [--upstream <name>]`: the loopback server (below). SIGHUP reloads configuration, policies and fits; SIGINT or SIGTERM stops. `--persist-pins` keeps route pins across restarts.
 - `adec mcp [--listen <socket> [--idle-exit-ms <n>]]`: serve MCP over stdio or a same-user Unix socket with the tools `adec_ask`, `adec_route`, `adec_models`, `adec_shadow_label`, `adec_shadow_report` and `adec_shadow_gate` (read-only). Inputs are checked by the same functions as the CLI, and a usage error returns the CLI's message. For a socket, create its parent directory first. Each socket session uses its own `ADEC_HOME`, then `HOME/.adec`, then the account's default home with `.adec` appended. Relative home paths resolve against the session's working directory. With `--idle-exit-ms`, the listener removes the socket and exits after that many milliseconds without a connection.
 - `adec manifest [--json]`: describe the package and its shared MCP server, including the session environment keys and which tools are read-only.
 - `adec setup claude|codex|kimi|pi|qwen|jcode|opencode|gemini|agy|all|console [--apply|--undo] [--root <dir>] [--json]`: register `adec mcp` (this Bun and this package's `bin/adec.js`, with `ADEC_HOME` when set) as the `adec` server in a coding host's MCP file through `@staix/agent-hosts`, or the console plugin with agent-console. It previews and writes nothing by default. `--apply` writes the change and a receipt under `$ADEC_HOME/setup`, and `--undo` restores what the receipt recorded, refusing an entry edited since. For a coding host, undo also refuses an entry that asuite manages and tells you to run `asuite sync`. With no adec receipt, host undo reports `unchanged (no-receipt)` and exits 0. `all` covers every host. `agy` writes the project file under `--root` (an absolute directory) and is skipped by `all` without it. `console` writes `$AGENTHUB_HOME/console/plugins/adec.json` with the sha256 of `src/ui/plugin.ts`, so rerun it after an upgrade. Exit 1 when any target is refused.
@@ -115,6 +115,30 @@ Rules, in order, each listed in `rules` when applied:
 - `GET /v1/health`: `{ ok, version }`.
 
 Caller mistakes are 400 with the usage message; decision failures are 200 with `abstain`. Responses never carry keys, state, evidence or instructions.
+
+## Loopback chat proxy
+
+Start `adec serve --proxy` to enable `POST /v1/chat/completions` on the same loopback listener. Without the flag the endpoint returns 404. Add an upstream to `config.json`, for example:
+
+```json
+{
+  "upstreams": {
+    "gateway-1": {
+      "endpoint": "http://127.0.0.1:8000",
+      "onPrem": true,
+      "timeoutMs": 30000
+    }
+  },
+  "defaultProxyPolicy": "chat"
+}
+```
+
+Merge those fields into the existing configuration with its `providers` map. In the `chat` policy file set `"upstream": "gateway-1"` and list the gateway's pinned model aliases and supported efforts as candidates. The base endpoint is joined with `/v1/chat/completions`. Optional `keyFile` is an absolute path to a single bearer key. The caller's authorization header is ignored. Redirects are refused, and plain HTTP requires loopback or `onPrem: true`. Optionally use `--upstream gateway-1` to restrict the listener to policies bound to that upstream.
+
+- Request headers are `x-adec-policy` (falls back to `defaultProxyPolicy`), `x-adec-turn-id` (pinning), and `x-adec-pii` (`1` or `true` to mark sensitive input). A policy can also mark every request `pii: true` or `private: true`. Sensitive requests require an on-prem upstream and an eligible on-prem candidate. An off-prem decider never receives the evidence.
+- Requests are capped at 4 MiB. The routing estimate is the UTF-8 byte length of the encoded `messages` array divided by three, rounded up. Only a bounded text tail of the last user message is considered as routing evidence. The route records a current pair only if the original `model` and `reasoning_effort` identify a policy pair.
+- The proxy rewrites `model` and `reasoning_effort` to the chosen pair, then streams the JSON or SSE response. Routing headers are `x-adec-route-id`, `x-adec-model`, `x-adec-effort`, and `x-adec-fallback`. The upstream timeout bounds the request and response stream. Upstream error responses carry a generic message.
+- Logs hold the standard content-free route row and a `completed` or `failed` outcome with the upstream HTTP status when available. Message, tool schema, completion, and key text stay out of logs and error bodies.
 
 ## Shadow log
 

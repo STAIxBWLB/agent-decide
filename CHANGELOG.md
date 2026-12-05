@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add the opt-in loopback chat completions proxy (#20), with policy-bound upstreams, streamed responses, an on-prem fence, and content-free route outcomes.
+
 - Add the read-only shadow gate (#47) for threshold checks and comparisons with consumer behaviour across CLI, library, MCP and console.
 
 - Shadow rows (#47 AC1) can record the consumer's current option and tags for decisions, and current alias and effort for routes.

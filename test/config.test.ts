@@ -32,3 +32,17 @@ test("review F6: prototype names never resolve to a provider", () => {
   for (const name of ["constructor", "toString", "hasOwnProperty"]) expect(() => selectProvider(c, name)).toThrow(UsageError);
   expect(() => parseConfig({ providers: { a: ok }, default: "constructor" })).toThrow(UsageError);
 });
+
+test("#20: proxy upstream configuration uses the provider connection rules", () => {
+  const upstream = { endpoint: "https://gateway.example/", onPrem: false };
+  const parse = (value: unknown, name = "gateway-1") => parseConfig({ providers: {}, upstreams: { [name]: value } });
+  expect(parse(upstream).upstreams?.["gateway-1"]).toEqual({ endpoint: "https://gateway.example", onPrem: false, timeoutMs: 4000 });
+  expect(parse({ ...upstream, endpoint: "http://127.0.0.1:9000" }).upstreams?.["gateway-1"]?.endpoint).toBe("http://127.0.0.1:9000");
+  expect(parse({ endpoint: "http://gateway.example", onPrem: true }).upstreams?.["gateway-1"]?.onPrem).toBe(true);
+  for (const bad of [
+    { ...upstream, endpoint: "http://gateway.example" }, { ...upstream, endpoint: "https://key:secret@gateway.example" },
+    { ...upstream, endpoint: "https://gateway.example?secret=hush" }, { ...upstream, keyFile: "relative" },
+    { ...upstream, onPrem: "yes" }, { ...upstream, timeoutMs: 2 }, { ...upstream, redirect: "follow" },
+  ]) expect(() => parse(bad)).toThrow(UsageError);
+  for (const alias of ["latest", "gateway-latest"]) expect(() => parse(upstream, alias)).toThrow(UsageError);
+});

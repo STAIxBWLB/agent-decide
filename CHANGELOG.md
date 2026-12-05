@@ -2,9 +2,13 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 - Count invalid rows in shadow export trailers, clarify route-outcome field formats in errors, and accept an optional v1 schema marker (#57).
 
 - Add resumable JSONL shadow export with PII flags and offline route-outcome evaluation and calibration (#55).
+
+- Pin `@staix/agent-hosts` to 0.7.0.
 
 - Pin `@staix/cli-output` to 0.1.6 (fixture cases for Indic conjuncts and Lam-Alef width; TypeScript behaviour unchanged).
 

@@ -172,14 +172,15 @@ function policyResult(policyId: string, gate: PolicyGate, rows: RouteRecord[], l
     if (alias === null || effort === null || currentAlias === undefined || currentEffort === undefined) continue;
     (alias === currentAlias && effort === currentEffort ? same : changed).push(item);
   }
-  const share = (items: typeof labelled, words: RouteOutcome[]) => ready ? rate(items, ({ label }) => words.includes(label)) : null;
+  const share = (items: typeof labelled, words: RouteOutcome[]) => rate(items, ({ label }) => words.includes(label));
+  const comparison = compare(share(changed, gate.betterOutcomes), share(same, gate.betterOutcomes), changed.length, same.length);
   return {
     policyId,
     criteria: [
       criterion("labelled", labelled.length, ">=", gate.minLabelled),
       criterion("p95 latency (ms)", ready ? p95(rows) : null, "<=", gate.maxP95LatencyMs),
     ],
-    differsFromCurrent: compare(share(changed, gate.betterOutcomes), share(same, gate.betterOutcomes), changed.length, same.length),
+    differsFromCurrent: ready ? comparison : { ...comparison, value: null, status: "insufficient" },
     ...(gate.worseOutcomes === undefined ? {} : {
       worseOutcomes: { changed: share(changed, gate.worseOutcomes), baseline: share(same, gate.worseOutcomes) },
     }),

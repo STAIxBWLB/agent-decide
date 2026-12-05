@@ -51,6 +51,12 @@ test("#47 AC2: gate measures passes, failures, missing evidence and the UTC cuto
   expect(p.partial!.criteria[1]).toMatchObject({ value: null, status: "insufficient" });
   expect(p.partial!.differsFromCurrent).toMatchObject({ changed: 1, baseline: null, value: null, status: "insufficient" });
 
+  expect(p.sparse!.criteria[0]).toMatchObject({ value: 1, threshold: 2, status: "fail" });
+  expect(p.sparse!.differsFromCurrent).toMatchObject({ changed: 0, baseline: null, value: null, status: "insufficient" });
+  expect(p.sparse!.worseOutcomes).toEqual({ changed: 1, baseline: null });
+  const underMinimum = await shadowGate(shadow, { policies: { pass: { ...gate.policies.pass!, minLabelled: 3 } } }, since);
+  expect(underMinimum.policies[0]?.differsFromCurrent).toMatchObject({ changed: 1, baseline: 0, value: null, status: "insufficient" });
+
   const all = await shadowGate(shadow, gate);
   const oldRows = all.questions.find(row => row.questionId === "pass")!;
   expect(oldRows.criteria.slice(0, 3)).toMatchObject([{ value: 5 }, { status: "fail" }, { value: 99, status: "fail" }]);

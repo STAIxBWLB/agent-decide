@@ -104,7 +104,7 @@ export async function proxyHandler(req: Request, options: ProxyOptions): Promise
   };
   if (pick.alias === null || pick.effort === null) {
     await finish("failed");
-    return sensitive ? refuse(403, "off_prem") : refuse(422, "no_candidate");
+    return refuse(422, "no_candidate");
   }
 
   const headers = new Headers({

@@ -71,6 +71,16 @@
       "worseOutcomes": [
         "failed"
       ]
+    },
+    "sparse": {
+      "minLabelled": 2,
+      "maxP95LatencyMs": 20,
+      "betterOutcomes": [
+        "completed"
+      ],
+      "worseOutcomes": [
+        "failed"
+      ]
     }
   }
 }

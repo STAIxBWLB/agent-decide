@@ -25,7 +25,7 @@ const candidates = [
 ];
 
 function makeHome(decider: string, gateway: string, settings: {
-  providerOnPrem?: boolean; upstreamOnPrem?: boolean; allOffPrem?: boolean; providerTimeout?: number; upstreamTimeout?: number;
+  providerOnPrem?: boolean; upstreamOnPrem?: boolean; allOffPrem?: boolean; providerTimeout?: number; upstreamTimeout?: number; ctxMax?: number;
 } = {}) {
   const home = tempDir();
   const keyFile = join(home, "key.txt");
@@ -37,7 +37,7 @@ function makeHome(decider: string, gateway: string, settings: {
   }));
   mkdirSync(join(home, "policies"));
   const policy = { instructions: "PROXY-INSTRUCTIONS-SENTINEL", provider: "fake", upstream: upstreamName,
-    candidates: settings.allOffPrem ? candidates.map(candidate => ({ ...candidate, onPrem: false })) : candidates,
+    candidates: candidates.map(candidate => ({ ...candidate, onPrem: !settings.allOffPrem, ctxMax: settings.ctxMax })),
     default: { alias: "model-a-1", effort: "low" },
   };
   for (const [policyId, flags] of Object.entries({ chat: {}, "chat-pii": { pii: true }, "chat-private": { private: true } }))
@@ -160,6 +160,23 @@ test("#20: the on-prem candidate fence works independently of the upstream and d
     expect(upstream.seen).toHaveLength(1);
     expect((await readRecords(shadowDir(okHome)))[0]).toMatchObject({ kind: "route", reason: "off_prem", pii: true });
   } finally { refused.stop(); allowed.stop(); upstream.stop(); unused.stop(); decider.stop(); }
+});
+
+test("sensitive proxy requests with no context-eligible pair return no_candidate", async () => {
+  const decider = socketCounter(), upstream = socketCounter();
+  const home = makeHome(decider.url, upstream.url, { ctxMax: 1 });
+  const proxy = await serve({ home, port: 0, proxy: true });
+  try {
+    const response = await post(proxy.url, payload, { "x-adec-pii": "true" });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: "no_candidate" });
+    expect(decider.connections()).toBe(0);
+    expect(upstream.connections()).toBe(0);
+    expect(await readRecords(shadowDir(home))).toMatchObject([
+      { kind: "route", reason: "no_candidate", pii: true, rules: ["onprem_only", "ctx_max", "no_candidate"] },
+      { kind: "outcome", label: "failed" },
+    ]);
+  } finally { proxy.stop(); upstream.stop(); decider.stop(); }
 });
 
 test("#20: forwarded errors hide all bodies and keys, redirects are refused, and timeout falls back", async () => {

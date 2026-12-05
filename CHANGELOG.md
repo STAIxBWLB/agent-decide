@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 - Show observed route outcome shares even below the gate label minimum, and return 422 when a sensitive proxy request passes the on-prem fence but has no eligible route.
 
 - Add the opt-in loopback chat completions proxy (#20), with policy-bound upstreams, streamed responses, an on-prem fence, and content-free route outcomes.

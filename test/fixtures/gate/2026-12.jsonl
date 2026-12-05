@@ -33,3 +33,5 @@
 {"v":1,"kind":"outcome","id":"00000000000000000000000000000066","at":"2026-12-05T00:00:00.000Z","label":"completed"}
 {"v":1,"id":"00000000000000000000000000000067","kind":"route","at":"2026-12-05T00:00:00.000Z","policyId":"tie","alias":"a","effort":"low","reason":"ok","rules":[],"fallbackApplied":false,"pinned":false,"margin":0.5,"contextTokens":1,"pii":false,"evidenceSha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","currentAlias":"a","currentEffort":"low","latencyMs":8}
 {"v":1,"kind":"outcome","id":"00000000000000000000000000000067","at":"2026-12-05T00:00:00.000Z","label":"completed"}
+{"v":1,"id":"00000000000000000000000000000068","kind":"route","at":"2026-12-05T00:00:00.000Z","policyId":"sparse","alias":"a","effort":"low","reason":"ok","rules":[],"fallbackApplied":false,"pinned":false,"margin":0.5,"contextTokens":1,"pii":false,"evidenceSha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","currentAlias":"b","currentEffort":"low","latencyMs":8}
+{"v":1,"kind":"outcome","id":"00000000000000000000000000000068","at":"2026-12-05T00:00:00.000Z","label":"failed"}

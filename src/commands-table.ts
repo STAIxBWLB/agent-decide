@@ -52,11 +52,12 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     name: "eval", group: "evaluate",
-    usage: "eval --question <file> --set <file> [--provider <name>] [--limit <n>] [--min-margin <x>] [--rows-out <file>] [--flip-question <file>] [--json]",
+    usage: "eval (--question <file> | --policy <id>) --set <file> [--provider <name>] [--limit <n>] [--min-margin <x>] [--rows-out <file>] [--flip-question <file>] [--json]",
     summary: "replay a labelled JSONL set and report metrics",
-    options: { "--question": "value", "--set": "value", "--provider": "value", "--limit": "value", "--min-margin": "value", "--rows-out": "value", "--flip-question": "value", ...json },
+    options: { "--question": "value", "--policy": "value", "--set": "value", "--provider": "value", "--limit": "value", "--min-margin": "value", "--rows-out": "value", "--flip-question": "value", ...json },
     flags: {
       "--question": "question JSON file",
+      "--policy": "policy id for offline route-outcome JSONL",
       "--set": "labelled JSONL set (id, state, label, tags)",
       "--provider": "provider name from config.json",
       "--limit": "replay only the first n rows",
@@ -103,11 +104,12 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     name: "calibrate", group: "evaluate",
-    usage: "calibrate --question <file> --set <file> [--provider <name>] [--target-accuracy <x>] [--confirm] [--json]",
+    usage: "calibrate (--question <file> | --policy <id>) --set <file> [--provider <name>] [--target-accuracy <x>] [--confirm] [--json]",
     summary: "fit a temperature and margin threshold",
-    options: { "--question": "value", "--set": "value", "--provider": "value", "--target-accuracy": "value", "--confirm": "flag", ...json },
+    options: { "--question": "value", "--policy": "value", "--set": "value", "--provider": "value", "--target-accuracy": "value", "--confirm": "flag", ...json },
     flags: {
       "--question": "question JSON file",
+      "--policy": "policy id for offline route-outcome JSONL",
       "--set": "labelled JSONL set, as for eval",
       "--provider": "provider name from config.json",
       "--target-accuracy": "accuracy to reach, 0 to 1 (default 0.9)",
@@ -139,6 +141,15 @@ export const COMMANDS: readonly CommandSpec[] = [
     flags: { "--gate": "gate thresholds JSON file", "--since": "include rows from YYYY-MM-DD in UTC", ...JSON_FLAG },
     examples: ["adec shadow gate --gate gate.json --since 2026-12-01"],
     details: "Read-only evidence for a consumer switch. A person decides whether to change the switch.",
+  },
+  {
+    name: "shadow export", group: "shadow log",
+    usage: "shadow export --format jsonl [--cursor <token>]",
+    summary: "export content-free shadow rows with a cursor",
+    options: { "--format": "value", "--cursor": "value" },
+    flags: { "--format": "output format (jsonl)", "--cursor": "resume from a previous trailer" },
+    examples: ["adec shadow export --format jsonl"],
+    details: "Read-only JSONL with an export trailer. Keep nextCursor only after consuming the rows and trailer.",
   },
   {
     name: "providers", group: "registry",

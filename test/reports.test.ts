@@ -126,6 +126,7 @@ test("conformance over every command: human output fits 80 columns, color on/off
       calibrate: () => ["calibrate", "--question", at("q.json"), "--set", at("cal.jsonl")],
       "shadow label": () => ["shadow", "label", "0".repeat(32), "accepted"],
       "shadow report": () => ["shadow", "report"],
+      "shadow export": () => ["shadow", "export", "--format", "jsonl"],
       "shadow gate": () => ["shadow", "gate", "--gate", at("gate.json")],
       providers: () => ["providers"],
       models: () => ["models"],
@@ -140,7 +141,7 @@ test("conformance over every command: human output fits 80 columns, color on/off
       expect({ name, code: r.code }).toEqual({ name, code: name === "shadow label" ? EXIT.usage : EXIT.ok });
       const text = r.out + "\n" + r.err;
       // AC3 exception: a next-step continuation line that is one unbreakable token (a long path) may exceed the width; it is never split.
-      const wide = (line: string) => Bun.stringWidth(line) > 80 && !/^\s+\S+( \\)?$/.test(line);
+      const wide = (line: string) => name !== "shadow export" && Bun.stringWidth(line) > 80 && !/^\s+\S+( \\)?$/.test(line);
       for (const line of text.replace(ESC, "").split("\n")) expect({ name, color, line, fits: !wide(line) }).toEqual({ name, color, line, fits: true });
       if (color === "never") expect({ name, esc: text.includes("\x1b") }).toEqual({ name, esc: false });
       if (env.LANG === "C") expect({ name, glyph: /[✓✗⚠→▸]/.test(text) }).toEqual({ name, glyph: false });

@@ -14,3 +14,5 @@ export { parseRouteRequest, route, type RouteDecision, type RouteReason, type Ro
 export { serve, type ServeOptions, type ServerHandle } from "./serve.ts";
 export { setup, SETUP_TARGETS, type SetupItem, type SetupMode, type SetupOptions, type SetupReport, type SetupTarget } from "./setup.ts";
 export { parseGateFile, shadowGate, type GateFile, type GateReport } from "./gate.ts";
+export { exportShadow, SHADOW_EXPORT_SCHEMA, type ShadowExportTrailer } from "./shadow-export.ts";
+export { parseRouteOutcomeSet, evaluateRouteOutcomes, calibrateRouteOutcomes, ROUTE_OUTCOME_SET_SCHEMA, type RouteOutcomeRow } from "./route-outcome.ts";

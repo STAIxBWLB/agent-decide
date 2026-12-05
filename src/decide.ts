@@ -21,7 +21,7 @@ function call(provider: ProviderConfig, key: string | undefined, question: Quest
 }
 
 /** Library entry point validation: the same rules the CLI applies, so CLI and library cannot diverge. */
-function parseAskRequest(raw: AskRequest): { question: Question; state: string; minMargin: number | undefined; current?: string; tags?: string[] } {
+function parseAskRequest(raw: AskRequest): { question: Question; state: string; minMargin: number | undefined; pii: boolean; current?: string; tags?: string[] } {
   if (typeof raw !== "object" || raw === null) throw new UsageError("request: expected an object with question and state");
   const allowed = ["question", "state", "pii", "minMargin", "current", "tags"];
   const unknown = Object.keys(raw).filter(k => !allowed.includes(k));
@@ -32,7 +32,7 @@ function parseAskRequest(raw: AskRequest): { question: Question; state: string; 
   if (current !== undefined && (typeof current !== "string" || !question.options.some(option => option.id === current)))
     throw new UsageError("request.current: must be one of the question's option ids");
   return {
-    question, state: raw.state, minMargin: raw.minMargin === undefined ? undefined : parseMinMargin(raw.minMargin),
+    question, state: raw.state, pii: raw.pii === true, minMargin: raw.minMargin === undefined ? undefined : parseMinMargin(raw.minMargin),
     current, tags: raw.tags === undefined ? undefined : parseTags(raw.tags, "request"),
   };
 }
@@ -69,7 +69,7 @@ function checkAnswer(provider: ProviderConfig, question: Question, answer: Provi
  * The question and request are validated here (UsageError), so library callers get the CLI's rules.
  */
 export async function decide(request: AskRequest, provider: ProviderConfig, options: DecideOptions): Promise<Decision & { error?: string }> {
-  const { question, state, minMargin: asked, current, tags } = parseAskRequest(request);
+  const { question, state, minMargin: asked, current, tags, pii } = parseAskRequest(request);
   provider = checkProvider(provider);
   checkOptions(options);
   const fit = options.fits && findFit(options.fits, question.questionId, provider);
@@ -83,7 +83,7 @@ export async function decide(request: AskRequest, provider: ProviderConfig, opti
 
   if (state.length > provider.maxStateChars) reason = "state_too_long";
   // PII never reaches an off-prem provider: the request is not built and the key is not read.
-  else if (request.pii && !provider.onPrem) reason = "off_prem";
+  else if (pii && !provider.onPrem) reason = "off_prem";
   else {
     try {
       const key = await (options.key ?? readKey)(provider);
@@ -111,6 +111,6 @@ export async function decide(request: AskRequest, provider: ProviderConfig, opti
     ...(fit ? { calibration: { questionId: fit.questionId, method: fit.method, fittedAt: fit.fittedAt } } : {}),
     decider: { provider: provider.name, kind: provider.kind, model: provider.model, ...(provider.version === undefined ? {} : { version: provider.version }), latencyMs },
   };
-  if (options.shadowDir !== null) await appendDecision(options.shadowDir, question, decision, createHash("sha256").update(state).digest("hex"), { current, tags });
+  if (options.shadowDir !== null) await appendDecision(options.shadowDir, question, decision, createHash("sha256").update(state).digest("hex"), { current, tags, pii });
   return error === undefined ? decision : { ...decision, error };
 }

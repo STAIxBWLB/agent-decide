@@ -13,3 +13,4 @@
   adec_models         yes
   adec_shadow_label   no
   adec_shadow_report  yes
+  adec_shadow_gate    yes

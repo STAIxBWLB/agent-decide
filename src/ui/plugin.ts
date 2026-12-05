@@ -5,9 +5,11 @@
  * provider keys. Types are structural copies of `@staix/agent-console/contract`, so there is no runtime dependency.
  */
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { loadFits, modelsReport, type Fit } from "../calibrate.ts";
 import { adecHome, loadConfig } from "../config.ts";
 import { OUTCOME_WORDS, UsageError } from "../contract.ts";
+import { loadGateFile, shadowGate } from "../gate.ts";
 import { readRecords, recordOutcome, ROUTE_OUTCOME_WORDS, routeReport, shadowDir, shadowReport } from "../shadow.ts";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -79,11 +81,21 @@ export function createConsolePlugin(home?: string): AdecConsolePlugin {
         } catch (e) { return { ok: false, error: message(e), models: [], metrics: [] }; }
       }
 
+      async function gateView() {
+        const path = join(dir, "gate.json");
+        try {
+          if (!(await Bun.file(path).exists())) return {};
+          return { gate: await shadowGate(shadow, await loadGateFile(path)) };
+        } catch (e) {
+          return { gateError: message(e) };
+        }
+      }
+
       async function shadowView() {
         try {
-          const [questions, policies, rows] = await Promise.all([shadowReport(shadow), routeReport(shadow), readRecords(shadow)]);
+          const [questions, policies, rows, gate] = await Promise.all([shadowReport(shadow), routeReport(shadow), readRecords(shadow), gateView()]);
           const margins = rows.flatMap(r => (r.kind === "decision" ? [r.margin] : [])).slice(-SPARK_MAX);
-          return { ok: true, questions, policies, margins };
+          return { ok: true, questions, policies, margins, ...gate };
         } catch (e) { return { ok: false, error: message(e), questions: [], policies: [], margins: [] }; }
       }
 

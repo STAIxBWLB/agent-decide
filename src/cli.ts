@@ -6,13 +6,14 @@ import { adecHome, loadConfig, selectProvider } from "./config.ts";
 import { OUTCOME_WORDS, parseMinMargin, parseQuestion, UsageError } from "./contract.ts";
 import { decide } from "./decide.ts";
 import { compareRows, evaluate, parseCompareOptions, parseEvalOptions, parseLabelRows, parsePredictionRecords, parsePredictRows, parseResultRows, parseRows, predict, score, type EvalReport, type PredictionRecord } from "./eval.ts";
+import { loadGateFile, parseGateSince, shadowGate } from "./gate.ts";
 import { readJsonBounded, readStdinBounded, readTextBounded } from "./io.ts";
 import { listenMcp, manifest, serveMcp } from "./mcp.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import {
   askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, manifestReportText, modelsReportText, outputPolicy, predictText, setupReportText,
-  providersReport, routeReportText, serveListening, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
+  providersReport, routeReportText, serveListening, shadowGateText, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
 } from "./output.ts";
 import { serve, VERSION } from "./serve.ts";
 import { setup, type SetupTarget } from "./setup.ts";
@@ -153,7 +154,17 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const minMargin = parseMinMargin(p.values["--min-margin"]);
       const provider = selectProvider(await loadConfig(home), p.values["--provider"]);
       const asked = p.values["--min-margin"] === undefined ? {} : { minMargin };
-      const d = await decide({ question, state: await state(p), pii: p.flags.has("--pii"), ...asked, current: p.values["--current"], tags: p.values["--tags"]?.split(",") }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
+      const request = {
+        question, state: await state(p), pii: p.flags.has("--pii"), ...asked,
+        current: p.values["--current"], tags: p.values["--tags"]?.split(","),
+      };
+      const d = await decide(request, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) }).catch((error: unknown) => {
+        if (error instanceof UsageError && error.message.startsWith("request.current:"))
+          throw new CommandUsageError(error.message.replace("request.current:", "--current:"), p.spec);
+        if (error instanceof UsageError && error.message.startsWith("request: tags "))
+          throw new CommandUsageError(error.message.replace("request: tags ", "--tags: "), p.spec);
+        throw error;
+      });
       show(d, () => askReport(d, { labels: [...question.options.map(o => o.id), ...OUTCOME_WORDS] }, policy));
       return d.abstain ? EXIT.abstained : EXIT.ok;
     }
@@ -298,6 +309,14 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       noPositional(p);
       const questions = await shadowReport(shadowDir(home)), policies = await routeReport(shadowDir(home));
       show({ questions, policies }, () => shadowReportText({ questions, policies }, join(home, "shadow"), policy));
+      return EXIT.ok;
+    }
+    case "shadow gate": {
+      noPositional(p);
+      const since = parseGateSince(p.values["--since"]);
+      const gate = await loadGateFile(need(p, "--gate"));
+      const result = await shadowGate(shadowDir(home), gate, since);
+      show(result, () => shadowGateText(result, policy));
       return EXIT.ok;
     }
     case "providers": {

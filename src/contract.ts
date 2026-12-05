@@ -42,7 +42,7 @@ export class UsageError extends Error {
   }
 }
 
-const QUESTION_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const QUESTION_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const OPTION_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 /** "unknown field(s)" without echoing the names: a caller-sent key is unvalidated text and may be content. */

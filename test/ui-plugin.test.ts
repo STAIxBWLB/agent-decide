@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { registerConsoleConformance, inboxItemProblems, tableColumnProblems, verbFormProblems } from "@staix/agent-console/conformance";
 import type { ConsolePlugin } from "@staix/agent-console/contract";
+import { shadowGate } from "../src/index.ts";
 import { createConsolePlugin } from "../src/ui/plugin.ts";
 import { readRecords, shadowDir } from "../src/shadow.ts";
 import { UsageError } from "../src/contract.ts";
@@ -59,7 +60,7 @@ test("AC1: the panel module uses host.ui only: no inline style, script, HTML str
   for (const re of [/style/, /innerHTML|outerHTML|insertAdjacentHTML/, /https?:\/\//, /\beval\b|new Function/, /^\s*import\b/m, /document\./, /<[a-z]+[\s>]/i]) expect(re.test(js)).toBe(false);
   // The columns the panel declares pass the console's table check.
   const cols = [...js.matchAll(/columns: \[([\s\S]*?)\],\n/g)].map(m => Function(`return [${m[1]}]`)());
-  expect(cols.length).toBe(3);
+  expect(cols.length).toBe(4);
   for (const c of cols) expect(tableColumnProblems(c)).toEqual([]);
 });
 
@@ -67,11 +68,15 @@ test("AC1: the panel renders through a fake host.ui for each panel", async () =>
   const calls: string[] = [];
   const node = (kind: string) => ({ nodeType: 1, kind });
   const ui = new Proxy({}, { get: (_, name: string) => (o: any) => { calls.push(name); if (name === "table") expect(tableColumnProblems(o.columns)).toEqual([]); return node(name); } });
-  const p = await open();
+  const dir = home();
+  const gate = { questions: { "q.next": { minLabelled: 1, maxAbstainRate: 0, maxP95LatencyMs: 10 } } };
+  writeFileSync(join(dir, "gate.json"), JSON.stringify(gate));
+  const p = await open(dir);
   const mod: { default: (host: unknown) => { show(id: string, p: object): void } } = await import(join(import.meta.dir, "..", "src", "ui", "panel.js"));
   for (const panel of ["models", "shadow"]) {
     let mounted: unknown[] = [];
     const snap = await p.snapshot({ after: 0, panel });
+    if (panel === "shadow") expect(snap.gate).toEqual(await shadowGate(shadowDir(dir), gate));
     const host = { tool: "adec", ui, mount: { replaceChildren: (...k: unknown[]) => { mounted = k; } }, onSnapshot() {}, snapshot: async () => snap, navigate() {} };
     const view = mod.default(host);
     view.show(panel, panel === "shadow" ? { id: ID_D } : {});

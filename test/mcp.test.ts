@@ -50,7 +50,8 @@ test("AC9: initialize, tools/list and each tool over a spawned adec mcp; invalid
     ]);
     const by = new Map(r.map(m => [m.id, m]));
     expect(by.get(1).result.serverInfo.name).toBe("adec");
-    expect(by.get(2).result.tools.map((t: any) => t.name)).toEqual(["adec_ask", "adec_route", "adec_models", "adec_shadow_label", "adec_shadow_report"]);
+    expect(by.get(2).result.tools.map((t: any) => t.name)).toEqual(["adec_ask", "adec_route", "adec_models", "adec_shadow_label", "adec_shadow_report", "adec_shadow_gate"]);
+    expect(by.get(2).result.tools.find((t: any) => t.name === "adec_shadow_gate").annotations).toMatchObject({ readOnlyHint: true });
     const decision = JSON.parse(by.get(3).result.content[0].text);
     expect(decision).toMatchObject({ choice: "implement", abstain: false });
     const rows = await readRecords(join(home, "shadow"));

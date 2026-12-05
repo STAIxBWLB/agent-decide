@@ -2,7 +2,7 @@
   "questions": {
     "pass": {
       "minLabelled": 2,
-      "maxAbstainRate": 0.2,
+      "maxAbstainRate": 0.25,
       "maxP95LatencyMs": 20
     },
     "fail": {

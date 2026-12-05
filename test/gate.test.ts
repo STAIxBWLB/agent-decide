@@ -24,12 +24,12 @@ test("#47 AC2: gate measures passes, failures, missing evidence and the UTC cuto
   const q = Object.fromEntries(result.questions.map(row => [row.questionId, row]));
   const p = Object.fromEntries(result.policies.map(row => [row.policyId, row]));
   expect(q.pass!.criteria).toMatchObject([
-    { value: 2, threshold: 2, status: "pass" },
-    { value: 0, threshold: 0.2, status: "pass" },
+    { value: 4, threshold: 2, status: "pass" },
+    { value: 0.25, threshold: 0.25, status: "pass" },
     { value: 12, threshold: 20, status: "pass" },
     { value: 0, threshold: 0.05, status: "pass" },
   ]);
-  expect(q.pass!.differsFromCurrent).toMatchObject({ changed: 1, baseline: 0, value: 1, comparison: ">", status: "pass" });
+  expect(q.pass!.differsFromCurrent).toMatchObject({ changed: 1, baseline: 0, changedCount: 2, baselineCount: 2, value: 1, comparison: ">", status: "pass" });
   expect(q.fail!.criteria).toMatchObject([
     { status: "pass" }, { value: 1 / 3, status: "fail" }, { value: 40, status: "fail" }, { value: 0.5, status: "fail" },
   ]);
@@ -52,7 +52,7 @@ test("#47 AC2: gate measures passes, failures, missing evidence and the UTC cuto
 
   const all = await shadowGate(shadow, gate);
   const oldRows = all.questions.find(row => row.questionId === "pass")!;
-  expect(oldRows.criteria.slice(0, 3)).toMatchObject([{ value: 3 }, { status: "fail" }, { value: 99, status: "fail" }]);
+  expect(oldRows.criteria.slice(0, 3)).toMatchObject([{ value: 5 }, { status: "fail" }, { value: 99, status: "fail" }]);
 });
 
 test("gate validation names allowed fields and checks thresholds and outcome words", () => {

@@ -136,12 +136,13 @@ function questionResult(questionId: string, gate: QuestionGate, rows: DecisionRe
     return outcome ? [{ row, label: outcome.label }] : [];
   });
   const ready = labelled.length >= gate.minLabelled;
-  const ko = labelled.filter(({ row }) => row.tags?.includes("ko"));
-  const changed = labelled.filter(({ row }) => row.current !== undefined && row.choice !== row.current);
+  const comparable = labelled.filter(({ row, label }) => row.choice !== null && row.options.includes(label));
+  const ko = comparable.filter(({ row }) => row.tags?.includes("ko"));
+  const changed = comparable.filter(({ row }) => row.current !== undefined && row.choice !== row.current);
   const adecAgrees = ({ row, label }: (typeof labelled)[number]) => row.choice === label;
   // Subtract agreement fractions before dividing so an exact threshold is not lost to cancellation.
   const koDrop = ready && ko.length
-    ? (labelled.filter(adecAgrees).length * ko.length - ko.filter(adecAgrees).length * labelled.length) / (labelled.length * ko.length)
+    ? (comparable.filter(adecAgrees).length * ko.length - ko.filter(adecAgrees).length * comparable.length) / (comparable.length * ko.length)
     : null;
   return {
     questionId,

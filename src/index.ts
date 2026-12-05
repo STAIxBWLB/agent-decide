@@ -4,7 +4,7 @@ export {
   MAX_OPTIONS, MIN_OPTIONS, OUTCOME_WORDS, UsageError, parseMinMargin, parseQuestion,
   type AskRequest, type Decider, type Decision, type Option, type Question, type Reason,
 } from "./contract.ts";
-export { adecHome, checkProvider, loadConfig, parseConfig, parseProvider, selectProvider, type Config, type ProviderConfig } from "./config.ts";
+export { adecHome, checkProvider, loadConfig, parseConfig, parseProvider, selectProvider, type Config, type ProviderConfig, type UpstreamConfig } from "./config.ts";
 export { decide, type DecideOptions } from "./decide.ts";
 export { compareRows, evaluate, parseRows, predict, score, type CompareOptions, type LabelRow, type PredictionRecord, type PredictOptions, type PredictRow, type CompareReport, type EvalOptions, type EvalReport, type EvalRow, type EvalRowResult } from "./eval.ts";
 export { labelOutcome, routeReport, shadowReport, shadowDir } from "./shadow.ts";

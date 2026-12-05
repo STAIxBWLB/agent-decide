@@ -11,7 +11,7 @@ export interface DecisionRecord {
   current?: string; tags?: string[];
 }
 /** identitySha256: sha256 of the verified console identity that labelled it (agent-console plugin only). */
-export interface OutcomeRecord { v: 1; kind: "outcome"; id: string; at: string; label: string; identitySha256?: string }
+export interface OutcomeRecord { v: 1; kind: "outcome"; id: string; at: string; label: string; identitySha256?: string; upstreamStatus?: number }
 /** Content-free route record: policy, pick, rules and numbers; hashes of the turn id and evidence, never their text. */
 export interface RouteRecord {
   v: 1; kind: "route"; id: string; at: string; policyId: string; turnIdSha256?: string; alias: string | null; effort: string | null;
@@ -47,6 +47,13 @@ export async function appendDecision(dir: string, question: Question, decision: 
 }
 
 export async function appendRoute(dir: string, row: RouteRecord) { await append(dir, new Date(row.at), row); }
+
+/** Record the observed HTTP result of a route that the proxy already appended. */
+export async function appendRouteOutcome(dir: string, id: string, label: "completed" | "failed", upstreamStatus?: number) {
+  const at = new Date();
+  const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label, upstreamStatus };
+  await append(dir, at, row);
+}
 
 export async function readRecords(dir: string): Promise<ShadowRecord[]> {
   let files: string[];

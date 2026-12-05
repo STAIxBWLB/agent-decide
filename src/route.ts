@@ -111,6 +111,7 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
   if (req.policyId !== policy.policyId) throw new UsageError(`route: the request names policy ${req.policyId} but policy ${policy.policyId} was given`);
   if (provider.name !== policy.provider) throw new UsageError(`route: policy ${policy.policyId} names provider ${policy.provider}, not ${provider.name}`);
   const c = req.constraints, all = pairsOf(policy), rules: RouteRule[] = [];
+  const sensitive = !!(c.pii || c.private || policy.pii || policy.private);
   const id = randomBytes(16).toString("hex");
   const turnPin = options.pins && req.turnId !== undefined ? pinKey(policy.policyId, req.turnId) : undefined;
 
@@ -127,7 +128,7 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
     if (options.shadowDir !== null) await appendRoute(options.shadowDir, {
       v: 1, kind: "route", id, at: new Date().toISOString(), policyId: policy.policyId,
       ...(req.turnId === undefined ? {} : { turnIdSha256: sha(req.turnId) }), alias: d.alias, effort: d.effort, reason, rules,
-      fallbackApplied, pinned, margin: d.margin, contextTokens: c.contextTokens, pii: !!(c.pii || c.private),
+      fallbackApplied, pinned, margin: d.margin, contextTokens: c.contextTokens, pii: sensitive,
       ...(d.decider ? { provider: d.decider.provider, model: d.decider.model, ...(d.decider.version === undefined ? {} : { version: d.decider.version }), latencyMs: d.decider.latencyMs } : {}), evidenceSha256: sha(req.evidence),
       ...(c.current === undefined ? {} : { currentAlias: c.current.alias, currentEffort: c.current.effort }),
     });
@@ -142,7 +143,6 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
   }
   if (c.explicit && !pairs.some(same(c.explicit))) throw new UsageError(`route request.constraints.explicit: ${c.explicit.alias}/${c.explicit.effort} is not an allowed pair of policy ${policy.policyId}`);
   // 1. PII or private: on-prem candidates only (before the explicit pick, so an off-prem pick never comes back).
-  const sensitive = !!(c.pii || c.private);
   if (sensitive) { rules.push("onprem_only"); pairs = pairs.filter(p => p.onPrem); }
   // 2. An explicit pick wins when it survived step 1.
   if (c.explicit) return pairs.some(same(c.explicit)) ? finish(c.explicit, "explicit") : finish(null, "no_candidate", { margin: 0 });

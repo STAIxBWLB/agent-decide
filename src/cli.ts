@@ -254,7 +254,8 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       if (port !== undefined && !Number.isInteger(port)) throw new UsageError("serve: --port must be an integer from 0 to 65535");
       const s = await serve({
         home, ...(port === undefined ? {} : { port }), ...(p.values["--host"] === undefined ? {} : { host: p.values["--host"] }),
-        ...(p.flags.has("--persist-pins") ? { persistPins: true } : {}), log: line => io.err(serveLog(line, policy)),
+        ...(p.flags.has("--persist-pins") ? { persistPins: true } : {}),
+        proxy: p.flags.has("--proxy"), upstream: p.values["--upstream"], log: line => io.err(serveLog(line, policy)),
       });
       // SIGHUP checkpoints the pins (when persistence is on), then reloads.
       const reload = () => { void s.checkpoint().then(() => s.reload()); };

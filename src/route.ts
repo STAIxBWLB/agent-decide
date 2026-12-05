@@ -129,6 +129,7 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
       ...(req.turnId === undefined ? {} : { turnIdSha256: sha(req.turnId) }), alias: d.alias, effort: d.effort, reason, rules,
       fallbackApplied, pinned, margin: d.margin, contextTokens: c.contextTokens, pii: !!(c.pii || c.private),
       ...(d.decider ? { provider: d.decider.provider, model: d.decider.model, ...(d.decider.version === undefined ? {} : { version: d.decider.version }), latencyMs: d.decider.latencyMs } : {}), evidenceSha256: sha(req.evidence),
+      ...(c.current === undefined ? {} : { currentAlias: c.current.alias, currentEffort: c.current.effort }),
     });
     return d;
   };

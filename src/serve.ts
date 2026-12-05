@@ -54,12 +54,18 @@ function parseSystemOne(raw: unknown) {
   const q = fields(qs.decision, ["type", "instructions", "criteria"], "request.questions.decision");
   if (q.type !== "choice") throw new UsageError("request.questions.decision.type: only \"choice\" questions are accepted in this phase");
   const criteria = fields(q.criteria, Object.keys(q.criteria ?? {}), "request.questions.decision.criteria");
-  const a = fields(b.adec, ["questionId", "pii", "minMargin"], "request.adec");
+  const a = fields(b.adec, ["questionId", "pii", "minMargin", "current", "tags"], "request.adec");
   const question = parseQuestion({
     questionId: a.questionId, instructions: q.instructions,
     options: Object.entries(criteria).map(([id, d]) => (d === null ? { id } : { id, description: d })),
   });
-  return { model: b.model as string | undefined, ask: { question, state: b.state, ...(a.pii === undefined ? {} : { pii: a.pii as boolean }), ...(a.minMargin === undefined ? {} : { minMargin: a.minMargin as number }) } };
+  return {
+    model: b.model as string | undefined,
+    ask: {
+      question, state: b.state, pii: a.pii as boolean | undefined, minMargin: a.minMargin as number | undefined,
+      current: a.current as string | undefined, tags: a.tags as string[] | undefined,
+    },
+  };
 }
 
 /**

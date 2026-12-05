@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { checkProvider, type ProviderConfig } from "./config.ts";
-import { parseMinMargin, parseQuestion, fields, OPTION_ID, topTwo, UsageError, type Decision, type Question, type Reason } from "./contract.ts";
+import { parseMinMargin, parseQuestion, parseTags, fields, OPTION_ID, topTwo, UsageError, type Decision, type Question, type Reason } from "./contract.ts";
 import { decide, type DecideOptions } from "./decide.ts";
 
 export interface EvalRow { id?: string; state: string; label: string; pii?: boolean; tags?: string[] }
@@ -23,12 +23,6 @@ export interface EvalReport extends SliceMetrics {
 }
 
 const ROW_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-function parseTags(raw: unknown, where: string): string[] {
-  if (raw === undefined) return [];
-  if (!Array.isArray(raw) || raw.length > 8 || Array.from(raw).some(t => typeof t !== "string" || !/^[a-z0-9][a-z0-9._-]{0,31}$/.test(t)) || new Set(raw).size !== raw.length)
-    throw new UsageError(`${where}: tags must be at most 8 unique closed words (a-z, 0-9, '.', '_' or '-')`);
-  return [...raw];
-}
 function checkRowId(id: unknown, where: string): void {
   if (id !== undefined && (typeof id !== "string" || !ROW_ID.test(id))) throw new UsageError(`${where}: id must be 1-128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-'`);
 }

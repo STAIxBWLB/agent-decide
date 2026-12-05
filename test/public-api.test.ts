@@ -27,6 +27,8 @@ test("public entry points validate their inputs like the CLI, before any request
     ...badProviders.map((p, i) => [`evaluate provider ${i}`, () => api.evaluate(question, [{ state: "s", label: "plan" }], p, key)] as [string, () => Promise<unknown>]),
     ["decide question", () => api.decide({ question: { ...question, options: [] }, state: "s" }, good, { shadowDir: null, ...key })],
     ["decide request", () => api.decide({ question, state: "s", minMargin: -1 }, good, { shadowDir: null, ...key })],
+    ["decide current", () => api.decide({ question, state: "s", current: "missing" }, good, { shadowDir: null, ...key })],
+    ["decide tags", () => api.decide({ question, state: "s", tags: ["ko", "ko"] }, good, { shadowDir: null, ...key })],
     ["evaluate perRow", () => api.evaluate(question, [], good, { ...key, perRow: "yes" } as never)],
     ["evaluate flipQuestion", () => api.evaluate(question, [], good, { ...key, flipQuestion: question })],
     ["evaluate tags", () => api.evaluate(question, [{ state: "s", label: "plan", tags: ["ko", "ko"] }], good, key)],

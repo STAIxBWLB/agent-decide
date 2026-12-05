@@ -3,7 +3,7 @@ import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { UsageError } from "../src/contract.ts";
 import { decide } from "../src/decide.ts";
-import { labelOutcome, shadowReport } from "../src/shadow.ts";
+import { labelOutcome, readRecords, shadowReport } from "../src/shadow.ts";
 import { fakeServer, provider, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
 test("AC7: shadow records hold no state, instructions or descriptions, and report agreement from outcomes", async () => {
@@ -12,7 +12,7 @@ test("AC7: shadow records hold no state, instructions or descriptions, and repor
   try {
     const opts = { shadowDir: dir, key: async () => undefined };
     const secretState = "SECRET-STATE-TEXT student 2026123";
-    const a = await decide({ question, state: secretState }, provider(fake.url), opts);
+    const a = await decide({ question, state: secretState, current: "review", tags: ["ko", "test.case_1"] }, provider(fake.url), opts);
     const b = await decide({ question, state: secretState }, provider(fake.url), opts);
     await decide({ question, state: secretState, minMargin: 0.9 }, provider(fake.url), opts);
     await labelOutcome(dir, a.id, "implement");
@@ -21,6 +21,13 @@ test("AC7: shadow records hold no state, instructions or descriptions, and repor
     for (const leak of [secretState, "Pick the task class", "write code", "review a change"]) expect(text).not.toContain(leak);
     expect(text).toContain('"stateSha256"');
     expect(text).toContain('"optionCount":3');
+    const rows = await readRecords(dir);
+    expect(rows.find(row => row.id === a.id)).toMatchObject({ current: "review", tags: ["ko", "test.case_1"] });
+    const oldShape = rows.find(row => row.id === b.id);
+    expect(oldShape).not.toHaveProperty("current");
+    expect(oldShape).not.toHaveProperty("tags");
+    expect(fake.seen[0]!.body).not.toHaveProperty("current");
+    expect(fake.seen[0]!.body).not.toHaveProperty("tags");
     const [r] = await shadowReport(dir);
     expect(r).toEqual({ questionId: "test.triage.v1", decisions: 3, abstained: { low_margin: 1 }, labelled: 2, agreed: 1, agreement: 0.5 });
   } finally { fake.stop(); }

@@ -54,6 +54,30 @@ test("AC7: /v1/systemone answers the System One shape plus adec fields; /v1/rout
   } finally { s.stop(); fake.stop(); }
 });
 
+test("#47 AC1: System One records validated current and tags without state text", async () => {
+  const fake = fakeServer(() => systemOneAnswer({ implement: 0.8, review: 0.15, plan: 0.05 }));
+  const dir = home(fake.url);
+  const s = await serve({ home: dir, port: 0 });
+  try {
+    const state = "HTTP-SHADOW-STATE-SENTINEL";
+    const body = systemOneBody(state);
+    const url = `${s.url}/v1/systemone`;
+    const send = (current: string, tags: string[]) => post(url, { ...body, adec: { ...body.adec, current, tags } });
+
+    expect((await send("review", ["ko", "hard-case"])).status).toBe(200);
+    expect((await send("missing", ["ko"])).status).toBe(400);
+    expect((await send("review", ["ko", "ko"])).status).toBe(400);
+    expect(fake.seen).toHaveLength(1);
+
+    const shadow = join(dir, "shadow");
+    const text = readdirSync(shadow).map(file => readFileSync(join(shadow, file), "utf8")).join("");
+    expect(text).not.toContain(state);
+    const rows = text.trim().split("\n").map(line => JSON.parse(line));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "decision", current: "review", tags: ["ko", "hard-case"] });
+  } finally { s.stop(); fake.stop(); }
+});
+
 test("AC7: loopback only; Origin, foreign Host, non-JSON, oversized bodies and wrong methods are refused", async () => {
   await expect(serve({ home: tempDir(), port: 0, host: "0.0.0.0" })).rejects.toThrow(UsageError);
   // An occupied port names the cause and the fix.

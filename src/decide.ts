@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { findFit, parseFit, temper, type Fit } from "./calibrate.ts";
 import { checkProvider, readKey, type ProviderConfig } from "./config.ts";
-import { parseMinMargin, parseQuestion, topTwo, unknownFields, UsageError, type AskRequest, type Decision, type ProviderAnswer, type Question, type Reason } from "./contract.ts";
+import { parseMinMargin, parseQuestion, parseTags, topTwo, unknownFields, UsageError, type AskRequest, type Decision, type ProviderAnswer, type Question, type Reason } from "./contract.ts";
 import { ProviderError } from "./providers/http.ts";
 import { askLogits } from "./providers/logits.ts";
 import { askSystemOne } from "./providers/systemone.ts";
@@ -21,13 +21,20 @@ function call(provider: ProviderConfig, key: string | undefined, question: Quest
 }
 
 /** Library entry point validation: the same rules the CLI applies, so CLI and library cannot diverge. */
-function parseAskRequest(raw: AskRequest): { question: Question; state: string; minMargin: number | undefined } {
+function parseAskRequest(raw: AskRequest): { question: Question; state: string; minMargin: number | undefined; current?: string; tags?: string[] } {
   if (typeof raw !== "object" || raw === null) throw new UsageError("request: expected an object with question and state");
-  const unknown = Object.keys(raw).filter(k => !["question", "state", "pii", "minMargin"].includes(k));
-  if (unknown.length) throw new UsageError(`request: ${unknownFields(unknown, ["question", "state", "pii", "minMargin"])}`);
+  const allowed = ["question", "state", "pii", "minMargin", "current", "tags"];
+  const unknown = Object.keys(raw).filter(k => !allowed.includes(k));
+  if (unknown.length) throw new UsageError(`request: ${unknownFields(unknown, allowed)}`);
   if (typeof raw.state !== "string") throw new UsageError("request.state: give the state as a string");
   if (raw.pii !== undefined && typeof raw.pii !== "boolean") throw new UsageError("request.pii: give true or false");
-  return { question: parseQuestion(raw.question), state: raw.state, minMargin: raw.minMargin === undefined ? undefined : parseMinMargin(raw.minMargin) };
+  const question = parseQuestion(raw.question), current = raw.current;
+  if (current !== undefined && (typeof current !== "string" || !question.options.some(option => option.id === current)))
+    throw new UsageError("request.current: must be one of the question's option ids");
+  return {
+    question, state: raw.state, minMargin: raw.minMargin === undefined ? undefined : parseMinMargin(raw.minMargin),
+    current, tags: raw.tags === undefined ? undefined : parseTags(raw.tags, "request"),
+  };
 }
 
 function checkOptions(options: DecideOptions): void {
@@ -62,7 +69,7 @@ function checkAnswer(provider: ProviderConfig, question: Question, answer: Provi
  * The question and request are validated here (UsageError), so library callers get the CLI's rules.
  */
 export async function decide(request: AskRequest, provider: ProviderConfig, options: DecideOptions): Promise<Decision & { error?: string }> {
-  const { question, state, minMargin: asked } = parseAskRequest(request);
+  const { question, state, minMargin: asked, current, tags } = parseAskRequest(request);
   provider = checkProvider(provider);
   checkOptions(options);
   const fit = options.fits && findFit(options.fits, question.questionId, provider);
@@ -104,6 +111,6 @@ export async function decide(request: AskRequest, provider: ProviderConfig, opti
     ...(fit ? { calibration: { questionId: fit.questionId, method: fit.method, fittedAt: fit.fittedAt } } : {}),
     decider: { provider: provider.name, kind: provider.kind, model: provider.model, ...(provider.version === undefined ? {} : { version: provider.version }), latencyMs },
   };
-  if (options.shadowDir !== null) await appendDecision(options.shadowDir, question, decision, createHash("sha256").update(state).digest("hex"));
+  if (options.shadowDir !== null) await appendDecision(options.shadowDir, question, decision, createHash("sha256").update(state).digest("hex"), { current, tags });
   return error === undefined ? decision : { ...decision, error };
 }

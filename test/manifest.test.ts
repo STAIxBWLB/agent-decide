@@ -55,7 +55,7 @@ test("#39 AC4: manifest JSON follows the agent-suite schema and MCP tool table",
     name: "@staix/agent-decide", version: pkg.version,
     mcp: {
       server: "adec", shared: true, env: ["ADEC_HOME", "HOME"],
-      tools: TOOLS.map(({ name }) => name === "adec_models" || name === "adec_shadow_report" ? { name, readOnly: true } : { name }),
+      tools: TOOLS.map(({ name }) => name === "adec_models" || name === "adec_shadow_report" || name === "adec_shadow_gate" ? { name, readOnly: true } : { name }),
     },
   });
 });

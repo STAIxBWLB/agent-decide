@@ -295,6 +295,28 @@ export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolic
   return done(r, policy);
 }
 
+interface GateCell { name: string; value: number | null; threshold: number; comparison: string; status: string }
+interface GateSection {
+  criteria: readonly GateCell[];
+  differsFromCurrent: GateCell & { changed: number | null; baseline: number | null; changedCount: number; baselineCount: number };
+  worseOutcomes?: { changed: number | null; baseline: number | null };
+}
+export function shadowGateText(view: { questions: readonly (GateSection & { questionId: string })[]; policies: readonly (GateSection & { policyId: string })[] }, policy: OutputPolicy): string {
+  const r = report(policy).header("adec", "shadow gate");
+  const groups = [...view.questions.map(q => [`Question ${q.questionId}`, q] as const),
+    ...view.policies.map(p => [`Policy ${p.policyId}`, p] as const)];
+  if (!groups.length) r.bullet("absent", "no gate criteria configured");
+  for (const [title, group] of groups) {
+    const change = group.differsFromCurrent;
+    r.section(title).table(["criterion", "value", "threshold", "status"],
+      [...group.criteria, change].map(c => [c.name, String(c.value ?? "-"), `${c.comparison} ${c.threshold}`, c.status]), 0);
+    r.kv([["changed", `${fmt(change.changed)} (n=${change.changedCount})`], ["baseline", `${fmt(change.baseline)} (n=${change.baselineCount})`]]);
+    if ("worseOutcomes" in group && group.worseOutcomes)
+      r.kv([["worse outcomes", `changed ${fmt(group.worseOutcomes.changed)}, baseline ${fmt(group.worseOutcomes.baseline)}`]]);
+  }
+  return done(r, policy);
+}
+
 /** Startup and supervisor lines of adec serve, printed whole (never wrapped) so a supervisor can read them. */
 export function serveListening(url: string, version: string, pid: number): string {
   return `adec serve ${version}: listening on ${url} (pid ${pid}; SIGHUP reloads, SIGINT stops)`;

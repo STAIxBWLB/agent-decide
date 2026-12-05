@@ -8,6 +8,7 @@ import { decide } from "./decide.ts";
 import { loadPolicy } from "./policy.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import pkg from "../package.json" with { type: "json" };
+import { parseGateFile, parseGateSince, shadowGate } from "./gate.ts";
 import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
 /** MCP through @staix/mcp-stdio (#13): this file holds only the tool table, the handlers and the options. */
@@ -42,6 +43,9 @@ export const TOOLS = [
     inputSchema: { type: "object", additionalProperties: false, required: ["id", "label"], properties: { id: str, label: str } } },
   { name: "adec_shadow_report", description: "Per-question decisions and per-policy routes with their outcome labels.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} } },
+  { name: "adec_shadow_gate", description: "Measure logged shadow evidence against gate thresholds without changing settings.",
+    annotations: { readOnlyHint: true },
+    inputSchema: obj({ gate: { type: "object", additionalProperties: true }, since: str }, ["gate"]) },
 ] as const;
 
 /** Tool handlers. The core checks arguments against TOOLS first; values still go through the CLI's parse/check functions. */
@@ -70,6 +74,9 @@ export function handlers(stdioHome?: string): Record<string, Handler> {
     },
     async adec_shadow_label(raw, ctx) {
       return labelOutcome(shadowDir(sessionHome(ctx)), raw.id as string, raw.label as string);
+    },
+    async adec_shadow_gate(raw, ctx) {
+      return shadowGate(shadowDir(sessionHome(ctx)), parseGateFile(raw.gate), parseGateSince(raw.since));
     },
     async adec_shadow_report(_raw, ctx) {
       const home = sessionHome(ctx);
@@ -109,7 +116,7 @@ export function manifest() {
       env: ["ADEC_HOME", "HOME"],
       tools: TOOLS.map(({ name }) => ({
         name,
-        ...(name === "adec_models" || name === "adec_shadow_report" ? { readOnly: true } : {}),
+        ...(name === "adec_models" || name === "adec_shadow_report" || name === "adec_shadow_gate" ? { readOnly: true } : {}),
       })),
     },
   };

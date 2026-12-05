@@ -31,8 +31,26 @@ function models(ui, s) {
 function shadow(ui, s, id) {
   if (s.ok === false) return [ui.notice(s.error, "err")];
   const questions = s.questions ?? [], policies = s.policies ?? [];
-  if (!questions.length && !policies.length) return [ui.empty("No shadow records yet", "adec ask and adec route write them to ADEC_HOME/shadow.")];
   const out = [];
+  if (!questions.length && !policies.length) out.push(ui.empty("No shadow records yet", "adec ask and adec route write them to ADEC_HOME/shadow."));
+  if (s.gateError) out.push(ui.notice(s.gateError, "err"));
+  const gates = [
+    ...(s.gate?.questions ?? []).map(q => [`Question ${q.questionId}`, q]),
+    ...(s.gate?.policies ?? []).map(p => [`Policy ${p.policyId}`, p]),
+  ];
+  for (const [title, gate] of gates) {
+    out.push(ui.table({
+      caption: `Shadow gate · ${title}`,
+      columns: [{ key: "name", label: "Criterion" }, { key: "value", label: "Value" },
+        { key: "threshold", label: "Threshold" }, { key: "status", label: "Status" }],
+      rows: [...gate.criteria, gate.differsFromCurrent].map(c => ({
+        name: c.name, value: c.value ?? "", threshold: `${c.comparison} ${c.threshold}`, status: c.status,
+      })),
+    }));
+    const comparison = gate.differsFromCurrent;
+    out.push(ui.row({ title: "Differs from current", sub: `Changed ${comparison.changed ?? "unavailable"} (n=${comparison.changedCount}), baseline ${comparison.baseline ?? "unavailable"} (n=${comparison.baselineCount})` }));
+    if (gate.worseOutcomes) out.push(ui.row({ title: "Worse outcomes", sub: `Changed ${gate.worseOutcomes.changed ?? "unavailable"}, baseline ${gate.worseOutcomes.baseline ?? "unavailable"}` }));
+  }
   if (id) out.push(ui.detail({
     kind: "shadow record", title: id, whoseMove: "you",
     summary: "Label this record from the console inbox, or run adec shadow label with its id.",

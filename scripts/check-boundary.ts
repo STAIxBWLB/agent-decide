@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { builtinModules } from "node:module";
 // Usage: bun scripts/check-boundary.ts [project-root]; defaults to the current directory.
 // Runtime code may import only relative files, Node builtins, bun: modules and exact-pinned first-party @staix/* packages
@@ -14,6 +14,14 @@ const allowed = new Set(Object.keys(deps).filter(name => name.startsWith("@staix
 const ONLY_IN: Record<string, string> = { "@staix/cli-output": join(root, "src", "output.ts"), "@staix/mcp-stdio": join(root, "src", "mcp.ts"), "@staix/agent-hosts": join(root, "src", "setup.ts") };
 const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]));
 const errors: string[] = [];
+const gate = resolve(root, "src", "gate.ts");
+const gateConsumers = new Set(["cli.ts", "mcp.ts", "index.ts", "ui/plugin.ts"].map(name => resolve(root, "src", name)));
+const gateImports = new Map<string, Set<string>>([
+  ["./contract.ts", new Set(["fields", "QUESTION_ID", "UsageError"])],
+  ["./io.ts", new Set(["readJsonBounded"])],
+  ["./policy.ts", new Set(["POLICY_ID"])],
+  ["./shadow.ts", new Set(["readRecords", "ROUTE_OUTCOME_WORDS", "DecisionRecord", "OutcomeRecord", "RouteRecord"])],
+]);
 function inspect(dir: string) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const file = join(dir, entry.name);
@@ -28,6 +36,16 @@ function inspect(dir: string) {
         if (!ts.isStringLiteral(spec)) errors.push(`${file}: nonliteral import`);
         else if (allowed.has(spec.text)) { const only = ONLY_IN[spec.text]; if (only && file !== only) errors.push(`${file}: import ${spec.text} only from ${only}`); }
         else if (!(spec.text.startsWith(".") || builtins.has(spec.text) || spec.text.startsWith("bun:"))) errors.push(`${file}: forbidden dependency ${spec.text}`);
+      }
+      if (spec && ts.isStringLiteral(spec) && spec.text.startsWith(".")
+        && resolve(dirname(file), spec.text) === gate && !gateConsumers.has(resolve(file)))
+        errors.push(`${file}: only CLI, MCP, public API and console can import gate.ts`);
+      if (spec && resolve(file) === gate) {
+        const permitted = ts.isStringLiteral(spec) ? gateImports.get(spec.text) : undefined;
+        const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : undefined;
+        if (!permitted || !ts.isImportDeclaration(node) || node.importClause?.name
+          || !bindings || !ts.isNamedImports(bindings) || bindings.elements.some(e => !permitted.has((e.propertyName ?? e.name).text)))
+          errors.push(`${file}: gate imports must use the read-only allowlist`);
       }
       if ((ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) && /\x1b|\\x1b|\\u001b|\\u\{1b\}|\\033/i.test(node.getText(source)))
         errors.push(`${file}: raw terminal escape; color goes through src/output.ts`);

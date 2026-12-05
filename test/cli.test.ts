@@ -28,7 +28,9 @@ test("ask decides (exit 0), abstains (exit 3) and logs to the shadow directory",
     const args = ["ask", "--question", s.q, "--state", "fix it", "--json"];
     expect(await main([...args, "--current", "review", "--tags", "ko,hard-case"], s.io)).toBe(EXIT.ok);
     expect(await main([...args, "--current", "missing"], s.io)).toBe(EXIT.usage);
+    expect(s.err.at(-1)).toContain("--current:");
     expect(await main([...args, "--tags", "ko,ko"], s.io)).toBe(EXIT.usage);
+    expect(s.err.at(-1)).toContain("--tags:");
     const rows = await readRecords(join(s.home, "shadow"));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ current: "review", tags: ["ko", "hard-case"] });

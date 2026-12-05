@@ -132,6 +132,15 @@ export const COMMANDS: readonly CommandSpec[] = [
     options: json, flags: JSON_FLAG, examples: [],
   },
   {
+    name: "shadow gate", group: "shadow log",
+    usage: "shadow gate --gate <file> [--since <date>] [--json]",
+    summary: "measure shadow evidence against gate thresholds",
+    options: { "--gate": "value", "--since": "value", ...json },
+    flags: { "--gate": "gate thresholds JSON file", "--since": "include rows from YYYY-MM-DD in UTC", ...JSON_FLAG },
+    examples: ["adec shadow gate --gate gate.json --since 2026-12-01"],
+    details: "Read-only evidence for a consumer switch. A person decides whether to change the switch.",
+  },
+  {
     name: "providers", group: "registry",
     usage: "providers [--json]",
     summary: "list configured providers",

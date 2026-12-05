@@ -99,6 +99,7 @@ async function setupHome() {
   writeFileSync(join(home, "policies", "chat.json"), JSON.stringify({ policyId: "chat", provider: "fake", instructions: "INSTRUCTIONS-SENTINEL pick.",
     candidates: [{ alias: "fast", efforts: ["low"], onPrem: true, description: "DESCRIPTION-SENTINEL" }, { alias: "big", efforts: ["high"], onPrem: true }], default: { alias: "big", effort: "high" } }));
   writeFileSync(join(home, "req.json"), JSON.stringify({ policyId: "chat", evidence: "EVIDENCE-SENTINEL", constraints: { contextTokens: 1 } }));
+  writeFileSync(join(home, "gate.json"), JSON.stringify({ questions: { [question.questionId]: { minLabelled: 1, maxAbstainRate: 0.2, maxP95LatencyMs: 50 } } }));
   return { fake, home };
 }
 
@@ -125,6 +126,7 @@ test("conformance over every command: human output fits 80 columns, color on/off
       calibrate: () => ["calibrate", "--question", at("q.json"), "--set", at("cal.jsonl")],
       "shadow label": () => ["shadow", "label", "0".repeat(32), "accepted"],
       "shadow report": () => ["shadow", "report"],
+      "shadow gate": () => ["shadow", "gate", "--gate", at("gate.json")],
       providers: () => ["providers"],
       models: () => ["models"],
       manifest: () => ["manifest"],

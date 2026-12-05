@@ -1,0 +1,66 @@
+{
+  "questions": {
+    "pass": {
+      "minLabelled": 2,
+      "maxAbstainRate": 0.2,
+      "maxP95LatencyMs": 20
+    },
+    "fail": {
+      "minLabelled": 2,
+      "maxAbstainRate": 0.2,
+      "maxP95LatencyMs": 20
+    },
+    "empty": {
+      "minLabelled": 2,
+      "maxAbstainRate": 0.2,
+      "maxP95LatencyMs": 20
+    },
+    "partial": {
+      "minLabelled": 2,
+      "maxAbstainRate": 0.2,
+      "maxP95LatencyMs": 20
+    }
+  },
+  "policies": {
+    "pass": {
+      "minLabelled": 2,
+      "maxP95LatencyMs": 20,
+      "betterOutcomes": [
+        "completed"
+      ],
+      "worseOutcomes": [
+        "failed"
+      ]
+    },
+    "fail": {
+      "minLabelled": 2,
+      "maxP95LatencyMs": 20,
+      "betterOutcomes": [
+        "completed"
+      ],
+      "worseOutcomes": [
+        "failed"
+      ]
+    },
+    "empty": {
+      "minLabelled": 2,
+      "maxP95LatencyMs": 20,
+      "betterOutcomes": [
+        "completed"
+      ],
+      "worseOutcomes": [
+        "failed"
+      ]
+    },
+    "partial": {
+      "minLabelled": 2,
+      "maxP95LatencyMs": 20,
+      "betterOutcomes": [
+        "completed"
+      ],
+      "worseOutcomes": [
+        "failed"
+      ]
+    }
+  }
+}

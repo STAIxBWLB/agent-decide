@@ -147,13 +147,13 @@ Merge those fields into the existing configuration with its `providers` map. In 
 
 ### Incremental shadow export
 
-Each output line is a JSON object. The final line is a trailer with `type: "trailer"`, `schema: "agent-decide.shadow-export/v1"`, `exported`, `nextCursor`, `incomplete` and `tornLines`. Pass the opaque `nextCursor` back as `--cursor` for the same shadow directory after consuming all rows. The cursor tracks byte offsets per monthly file so late appends to an older month are included on the next call. Keep the previous cursor if an export exits with an error. If an earlier file was removed or truncated, start a new export.
+Each output line is a JSON object. The final line is a trailer with `type: "trailer"`, `schema: "agent-decide.shadow-export/v1"`, `exported`, `nextCursor`, `incomplete`, `tornLines` and `invalidRows`. Pass the opaque `nextCursor` back as `--cursor` for the same shadow directory after consuming all rows. The cursor tracks byte offsets per monthly file so late appends to an older month are included on the next call. Keep the previous cursor if an export exits with an error. If an earlier file was removed or truncated, start a new export.
 
-`pii` is a boolean when known. Older decisions and outcomes without a stored flag export `pii: null` (unknown). New outcomes inherit the linked row's flag when known. A partial final line is retried on the next export. Malformed JSON and oversized lines are counted in `tornLines`. Invalid rows make the trailer incomplete. The export skips fields outside the content-free schema.
+`pii` is a boolean when known. Older decisions and outcomes without a stored flag export `pii: null` (unknown). New outcomes inherit the linked row's flag when known. A partial final line is retried on the next export. Malformed JSON and oversized lines are counted in `tornLines`. Complete JSON lines rejected by the projection count toward `invalidRows`. Either count makes the trailer incomplete. The export skips fields outside the content-free schema.
 
 ### Route-outcome sets
 
-`agent-decide.route-outcome-set/v1` is JSONL with one object per line and no header. A row contains `id`, `policyId`, `alias`, `outcomeLabel`, `pii` (boolean), and optionally `effort`, `margin` (0 to 1), and closed `tags`. IDs are unique. The accepted outcome labels are `completed_first_pass`, `completed_after_rework`, `failed`, and `retried`. Other fields are refused.
+`agent-decide.route-outcome-set/v1` is JSONL with one object per line and no header. A row contains `id`, `policyId`, `alias`, `outcomeLabel`, `pii` (boolean), and optionally `effort`, `margin` (0 to 1), and closed `tags`. IDs are unique. The accepted outcome labels are `completed_first_pass`, `completed_after_rework`, `failed`, and `retried`. An optional `schema` field must equal `agent-decide.route-outcome-set/v1`. Rows without it are accepted as v1. Other fields are refused.
 
 ```sh
 adec eval --policy chat --set routes.jsonl --json

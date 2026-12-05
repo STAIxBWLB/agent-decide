@@ -16,6 +16,7 @@ export interface ShadowExportTrailer {
   nextCursor: string;
   incomplete: boolean;
   tornLines: number;
+  invalidRows: number;
 }
 
 type Check = (value: unknown) => boolean;
@@ -143,7 +144,7 @@ export async function* exportShadow(dir: string, cursor?: string): AsyncGenerato
   const names = new Set(files);
   if ([...offsets.keys()].some(name => !names.has(name)))
     throw new UsageError("shadow export: a cursor file is missing; restart the export");
-  let exported = 0, tornLines = 0, invalid = 0;
+  let exported = 0, tornLines = 0, invalidRows = 0;
   for (const name of files) {
     let offset = offsets.get(name) ?? 0;
     for await (const { end, line } of lines(join(dir, name), offset)) {
@@ -152,7 +153,7 @@ export async function* exportShadow(dir: string, cursor?: string): AsyncGenerato
         let row: Record<string, unknown> | undefined;
         try { row = projectRow(line); }
         catch { tornLines++; offset = end; continue; }
-        if (row === undefined) invalid++;
+        if (row === undefined) invalidRows++;
         else { exported++; yield row; }
       }
       offset = end;
@@ -162,6 +163,6 @@ export async function* exportShadow(dir: string, cursor?: string): AsyncGenerato
   yield {
     type: "trailer", schema: SHADOW_EXPORT_SCHEMA, exported,
     nextCursor: Buffer.from(JSON.stringify([1, [...offsets]])).toString("base64url"),
-    incomplete: tornLines > 0 || invalid > 0, tornLines,
+    incomplete: tornLines > 0 || invalidRows > 0, tornLines, invalidRows,
   };
 }

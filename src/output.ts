@@ -1,6 +1,7 @@
 // The one human-output module (#10, CLI output standard v1 via @staix/cli-output). Color, markers, wrapping and
 // error lines come from the package; no other file in src/ imports it or writes terminal codes (scripts/check-boundary.ts).
 import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolveColor, streamEnv, streamWidth, wrap, type Span } from "@staix/cli-output";
+import type { RouteOutcomeCalibration, RouteOutcomeEvaluation } from "./route-outcome.ts";
 import type { manifest } from "./mcp.ts";
 
 export const TOOL = "adec";
@@ -200,6 +201,25 @@ export function calibrateReport(c: CalibrateView, rerun: string, policy: OutputP
 }
 
 export interface RouteView { id: string; policyId: string; alias: string | null; effort: string | null; reason: string; fallbackApplied: boolean; rules: readonly string[] }
+function routeOutcomeRows(value: RouteOutcomeEvaluation | RouteOutcomeCalibration): [string, string][] {
+  return [
+    ["status", value.status], ["rows", String(value.n)], ["eligible", String(value.eligible)],
+    ["first-pass completions", String(value.completedFirstPass)], ["first-pass rate", fmt(value.accuracy)],
+    ["coverage", fmt(value.coverage)], ["minimum margin", fmt(value.minMargin)],
+  ];
+}
+
+export function routeOutcomeEvalText(value: RouteOutcomeEvaluation, policy: OutputPolicy): string {
+  return done(report(policy).header("adec", "eval", "route outcomes")
+    .section(value.policyId).kv(routeOutcomeRows(value)), policy);
+}
+
+export function routeOutcomeCalibrationText(value: RouteOutcomeCalibration, policy: OutputPolicy): string {
+  return done(report(policy).header("adec", "calibrate", "route outcomes").section(value.policyId)
+    .kv([...routeOutcomeRows(value), ["target first-pass rate", fmt(value.targetAccuracy)]])
+    .note("Empirical preview only. The policy is unchanged."), policy);
+}
+
 export function routeReportText(d: RouteView, policy: OutputPolicy): string {
   const r = report(policy);
   if (d.alias === null) r.bullet("warn", "no candidate: keep the current route"); else r.bullet("ok", `${d.alias} ${d.effort}`);

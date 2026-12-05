@@ -8,10 +8,10 @@ export interface DecisionRecord {
   v: 1; kind: "decision"; id: string; at: string; questionId: string; optionCount: number; options: string[];
   choice: string | null; margin: number; abstain: boolean; reason: string;
   provider: string; model: string; version?: string; latencyMs: number; labelMass?: number; calibratedAt?: string; stateSha256: string;
-  current?: string; tags?: string[];
+  current?: string; tags?: string[]; pii?: boolean;
 }
 /** identitySha256: sha256 of the verified console identity that labelled it (agent-console plugin only). */
-export interface OutcomeRecord { v: 1; kind: "outcome"; id: string; at: string; label: string; identitySha256?: string; upstreamStatus?: number }
+export interface OutcomeRecord { v: 1; kind: "outcome"; id: string; at: string; label: string; identitySha256?: string; upstreamStatus?: number; pii?: boolean }
 /** Content-free route record: policy, pick, rules and numbers; hashes of the turn id and evidence, never their text. */
 export interface RouteRecord {
   v: 1; kind: "route"; id: string; at: string; policyId: string; turnIdSha256?: string; alias: string | null; effort: string | null;
@@ -32,7 +32,7 @@ async function append(dir: string, at: Date, row: object) {
   await appendLine(join(dir, `${at.toISOString().slice(0, 7)}.jsonl`), JSON.stringify(row));
 }
 
-export async function appendDecision(dir: string, question: Question, decision: Decision, stateSha256: string, metadata: Pick<DecisionRecord, "current" | "tags"> = {}, at = new Date()) {
+export async function appendDecision(dir: string, question: Question, decision: Decision, stateSha256: string, metadata: Pick<DecisionRecord, "current" | "tags" | "pii"> = {}, at = new Date()) {
   const row: DecisionRecord = {
     v: 1, kind: "decision", id: decision.id, at: at.toISOString(), questionId: decision.questionId, optionCount: question.options.length, options: question.options.map(o => o.id),
     choice: decision.choice, margin: decision.margin, abstain: decision.abstain, reason: decision.reason,
@@ -42,6 +42,7 @@ export async function appendDecision(dir: string, question: Question, decision: 
     ...(decision.calibration ? { calibratedAt: decision.calibration.fittedAt } : {}), stateSha256,
     ...(metadata.current === undefined ? {} : { current: metadata.current }),
     ...(metadata.tags === undefined ? {} : { tags: metadata.tags }),
+    ...(metadata.pii === undefined ? {} : { pii: metadata.pii }),
   };
   await append(dir, at, row);
 }
@@ -49,9 +50,9 @@ export async function appendDecision(dir: string, question: Question, decision: 
 export async function appendRoute(dir: string, row: RouteRecord) { await append(dir, new Date(row.at), row); }
 
 /** Record the observed HTTP result of a route that the proxy already appended. */
-export async function appendRouteOutcome(dir: string, id: string, label: "completed" | "failed", upstreamStatus?: number) {
+export async function appendRouteOutcome(dir: string, id: string, label: "completed" | "failed", pii: boolean, upstreamStatus?: number) {
   const at = new Date();
-  const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label, upstreamStatus };
+  const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label, upstreamStatus, pii };
   await append(dir, at, row);
 }
 
@@ -98,7 +99,7 @@ export async function recordOutcome(dir: string, id: string, label: string, at =
   const allowed: readonly string[] = record.kind === "route" ? ROUTE_OUTCOME_WORDS : [...record.options, ...OUTCOME_WORDS];
   if (!OPTION_ID.test(label) || !allowed.includes(label)) throw new UsageError(`shadow label: use one of ${allowed.join(", ")}`);
   if (identitySha256 !== undefined && !/^[0-9a-f]{64}$/.test(identitySha256)) throw new UsageError("shadow label: the actor identity hash must be 64 hex characters");
-  const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label, ...(identitySha256 === undefined ? {} : { identitySha256 }) };
+  const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label, ...(record.pii === undefined ? {} : { pii: record.pii }), ...(identitySha256 === undefined ? {} : { identitySha256 }) };
   await append(dir, at, row);
   return row;
 }

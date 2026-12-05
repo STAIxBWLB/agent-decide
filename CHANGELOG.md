@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add resumable JSONL shadow export with PII flags and offline route-outcome evaluation and calibration (#55).
+
 - Pin `@staix/cli-output` to 0.1.6 (fixture cases for Indic conjuncts and Lam-Alef width; TypeScript behaviour unchanged).
 
 ## [0.2.0] - 2026-12-05

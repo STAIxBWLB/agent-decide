@@ -10,13 +10,15 @@ import { loadGateFile, parseGateSince, shadowGate } from "./gate.ts";
 import { readJsonBounded, readStdinBounded, readTextBounded } from "./io.ts";
 import { listenMcp, manifest, serveMcp } from "./mcp.ts";
 import { loadPolicy } from "./policy.ts";
+import { calibrateRouteOutcomes, evaluateRouteOutcomes, parseRouteOutcomeSet } from "./route-outcome.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import {
   askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, manifestReportText, modelsReportText, outputPolicy, predictText, setupReportText,
-  providersReport, routeReportText, serveListening, shadowGateText, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
+  providersReport, routeOutcomeCalibrationText, routeOutcomeEvalText, routeReportText, serveListening, shadowGateText, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
 } from "./output.ts";
 import { serve, VERSION } from "./serve.ts";
 import { setup, type SetupTarget } from "./setup.ts";
+import { exportShadow } from "./shadow-export.ts";
 import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
 const QUESTION_BYTES = 64 * 1024, REQUEST_BYTES = 1024 * 1024, STATE_BYTES = 1024 * 1024, SET_BYTES = 64 * 1024 * 1024;
@@ -170,6 +172,16 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
     }
     case "eval": {
       noPositional(p);
+      const routePolicy = p.values["--policy"];
+      if (routePolicy !== undefined) {
+        const incompatible = ["--question", "--provider", "--rows-out", "--flip-question"].filter(flag => p.values[flag] !== undefined);
+        if (incompatible.length) throw new UsageError(`eval: --policy cannot be combined with ${incompatible.join(", ")}`);
+        const limit = p.values["--limit"] === undefined ? undefined : Number(p.values["--limit"]);
+        const rows = parseRouteOutcomeSet(await readTextBounded(need(p, "--set"), SET_BYTES, "route-outcome set"));
+        const result = evaluateRouteOutcomes(routePolicy, rows, { limit, minMargin: parseMinMargin(p.values["--min-margin"]) });
+        show(result, () => routeOutcomeEvalText(result, policy));
+        return EXIT.ok;
+      }
       const question = parseQuestion(await readJsonBounded(need(p, "--question"), QUESTION_BYTES, "question file"));
       const rows = parseRows(await readTextBounded(need(p, "--set"), SET_BYTES, "set file"), question);
       const limitRaw = p.values["--limit"];
@@ -227,6 +239,15 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
     }
     case "calibrate": {
       noPositional(p);
+      const routePolicy = p.values["--policy"];
+      if (routePolicy !== undefined) {
+        if (p.values["--question"] !== undefined || p.values["--provider"] !== undefined || p.flags.has("--confirm"))
+          throw new UsageError("calibrate: --policy cannot be combined with --question, --provider or --confirm");
+        const rows = parseRouteOutcomeSet(await readTextBounded(need(p, "--set"), SET_BYTES, "route-outcome set"));
+        const result = calibrateRouteOutcomes(routePolicy, rows, parseTargetAccuracy(p.values["--target-accuracy"]));
+        show(result, () => routeOutcomeCalibrationText(result, policy));
+        return EXIT.ok;
+      }
       const question = parseQuestion(await readJsonBounded(need(p, "--question"), QUESTION_BYTES, "question file"));
       const rows = parseRows(await readTextBounded(need(p, "--set"), SET_BYTES, "set file"), question);
       const targetAccuracy = parseTargetAccuracy(p.values["--target-accuracy"]);
@@ -310,6 +331,12 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       noPositional(p);
       const questions = await shadowReport(shadowDir(home)), policies = await routeReport(shadowDir(home));
       show({ questions, policies }, () => shadowReportText({ questions, policies }, join(home, "shadow"), policy));
+      return EXIT.ok;
+    }
+    case "shadow export": {
+      noPositional(p);
+      if (need(p, "--format") !== "jsonl") throw new UsageError("shadow export: use --format jsonl");
+      for await (const item of exportShadow(shadowDir(home), p.values["--cursor"])) io.out(JSON.stringify(item));
       return EXIT.ok;
     }
     case "shadow gate": {

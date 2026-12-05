@@ -99,7 +99,7 @@ export async function proxyHandler(req: Request, options: ProxyOptions): Promise
   const finish = async (label: "completed" | "failed") => {
     if (finished || shadowDir === null) return;
     finished = true;
-    try { await appendRouteOutcome(shadowDir, pick.id, label, status); }
+    try { await appendRouteOutcome(shadowDir, pick.id, label, sensitive === true, status); }
     catch { log("adec serve: could not record proxy outcome"); }
   };
   if (pick.alias === null || pick.effort === null) {

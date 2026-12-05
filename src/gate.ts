@@ -126,8 +126,8 @@ function p95(rows: (DecisionRecord | RouteRecord)[]): number | null {
   return times[Math.ceil(times.length * 0.95) - 1] ?? null;
 }
 
-function compare(changed: number | null, baseline: number | null, changedCount: number, baselineCount: number, op: ">" | ">="): Comparison {
-  return { ...criterion("differs from current", delta(changed, baseline), op, 0), changed, baseline, changedCount, baselineCount };
+function compare(changed: number | null, baseline: number | null, changedCount: number, baselineCount: number): Comparison {
+  return { ...criterion("differs from current", delta(changed, baseline), ">", 0), changed, baseline, changedCount, baselineCount };
 }
 
 function questionResult(questionId: string, gate: QuestionGate, rows: DecisionRecord[], labels: Map<string, OutcomeRecord>): QuestionResult {
@@ -155,7 +155,7 @@ function questionResult(questionId: string, gate: QuestionGate, rows: DecisionRe
     differsFromCurrent: compare(
       ready ? rate(changed, adecAgrees) : null,
       ready ? rate(changed, ({ row, label }) => row.current === label) : null,
-      changed.length, changed.length, ">",
+      changed.length, changed.length,
     ),
   };
 }
@@ -179,7 +179,7 @@ function policyResult(policyId: string, gate: PolicyGate, rows: RouteRecord[], l
       criterion("labelled", labelled.length, ">=", gate.minLabelled),
       criterion("p95 latency (ms)", ready ? p95(rows) : null, "<=", gate.maxP95LatencyMs),
     ],
-    differsFromCurrent: compare(share(changed, gate.betterOutcomes), share(same, gate.betterOutcomes), changed.length, same.length, ">="),
+    differsFromCurrent: compare(share(changed, gate.betterOutcomes), share(same, gate.betterOutcomes), changed.length, same.length),
     ...(gate.worseOutcomes === undefined ? {} : {
       worseOutcomes: { changed: share(changed, gate.worseOutcomes), baseline: share(same, gate.worseOutcomes) },
     }),

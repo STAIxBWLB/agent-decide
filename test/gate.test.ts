@@ -41,7 +41,8 @@ test("#47 AC2: gate measures passes, failures, missing evidence and the UTC cuto
   expect(q.partial!.differsFromCurrent.status).toBe("insufficient");
 
   expect(p.pass!.criteria).toMatchObject([{ value: 2, status: "pass" }, { value: 10, status: "pass" }]);
-  expect(p.pass!.differsFromCurrent).toMatchObject({ changed: 1, baseline: 0, value: 1, comparison: ">=", status: "pass" });
+  expect(p.pass!.differsFromCurrent).toMatchObject({ changed: 1, baseline: 0, value: 1, comparison: ">", status: "pass" });
+  expect(p.tie!.differsFromCurrent).toMatchObject({ changed: 1, baseline: 1, value: 0, comparison: ">", status: "fail" });
   expect(p.fail!.criteria[1]).toMatchObject({ value: 40, status: "fail" });
   expect(p.fail!.differsFromCurrent).toMatchObject({ changed: 0, baseline: 1, value: -1, status: "fail" });
   expect(p.fail!.worseOutcomes).toEqual({ changed: 1, baseline: 0 });

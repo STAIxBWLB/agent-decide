@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Pin `@staix/cli-output` to 0.1.6 (fixture cases for Indic conjuncts and Lam-Alef width; TypeScript behaviour unchanged).
+
 ## [0.2.0] - 2026-12-05
 
 - Show observed route outcome shares even below the gate label minimum, and return 422 when a sensitive proxy request passes the on-prem fence but has no eligible route.

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "../src/serve.ts";
 import { readRecords, shadowDir } from "../src/shadow.ts";
@@ -73,7 +73,8 @@ test("#20: proxy stays off by default and the opt-in route streams before the SS
       },
     }), { headers: { "content-type": "text/event-stream" } });
   });
-  const home = makeHome(decider.url, upstream.url);
+  const headerTimeoutMs = 400;
+  const home = makeHome(decider.url, upstream.url, { upstreamTimeout: headerTimeoutMs });
   const disabled = await serve({ home, port: 0 });
   try {
     expect((await post(disabled.url)).status).toBe(404);
@@ -103,6 +104,7 @@ test("#20: proxy stays off by default and the opt-in route streams before the SS
     expect(sse.headers.get("x-adec-model")).toBe("model-b-1");
     const reader = sse.body!.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toContain(COMPLETION);
+    await Bun.sleep(headerTimeoutMs + 100);
     ending.resolve();
     const rest = [];
     for (;;) {
@@ -222,4 +224,25 @@ test("#20: forwarded errors hide all bodies and keys, redirects are refused, and
   const retained = [log, stdout, await errors, ...bodies].join("\n");
   for (const secret of [PROMPT, COMPLETION, KEY, TOOL, "PROXY-SYSTEM-SENTINEL", "PROXY-INSTRUCTIONS-SENTINEL", "fallback-turn"])
     expect(retained).not.toContain(secret);
+});
+
+
+test("#20: an unreadable upstream key file gives a safe error and never connects", async () => {
+  const decider = fakeServer(() => systemOneAnswer({ p1: 0.1, p2: 0.9 }));
+  const upstream = socketCounter();
+  const home = makeHome(decider.url, upstream.url);
+  const keyFile = join(home, "key.txt");
+  rmSync(keyFile);
+  const log: string[] = [];
+  const proxy = await serve({ home, port: 0, proxy: true, log: entry => log.push(entry) });
+  try {
+    const response = await post(proxy.url);
+    const error = `proxy upstream key file unreadable; check upstreams.${upstreamName}.keyFile in config.json`;
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error });
+    expect(log).toEqual([`adec serve: ${error}`]);
+    expect(log.join("")).not.toContain(keyFile);
+    expect(upstream.connections()).toBe(0);
+    expect((await readRecords(shadowDir(home))).at(-1)).toMatchObject({ kind: "outcome", label: "failed" });
+  } finally { proxy.stop(); upstream.stop(); decider.stop(); }
 });

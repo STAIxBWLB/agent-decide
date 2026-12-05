@@ -33,6 +33,7 @@ export interface Config {
 }
 
 export const DEFAULT_TIMEOUT_MS = 4000;
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 60_000;
 export const DEFAULT_MAX_STATE_CHARS = 8000;
 const CONFIG_BYTES = 64 * 1024, KEY_BYTES = 4096;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -56,7 +57,7 @@ export function pinned(v: unknown): v is string {
   return typeof v === "string" && !!v.trim() && v !== "latest" && !v.endsWith("-latest");
 }
 
-function parseConnection(p: Record<string, unknown>, where: string): UpstreamConfig {
+function parseConnection(p: Record<string, unknown>, where: string): Omit<UpstreamConfig, "timeoutMs"> {
   if (typeof p.onPrem !== "boolean") fail(`${where}.onPrem`, "set true only for a server on your own network, false otherwise");
   if (typeof p.endpoint !== "string") fail(`${where}.endpoint`, "give the server base URL, for example https://decider.example");
   let url: URL;
@@ -71,7 +72,6 @@ function parseConnection(p: Record<string, unknown>, where: string): UpstreamCon
     endpoint: url.href.replace(/\/+$/, ""),
     ...(p.keyFile === undefined ? {} : { keyFile: p.keyFile as string }),
     onPrem: p.onPrem,
-    timeoutMs: integer(p.timeoutMs, DEFAULT_TIMEOUT_MS, 100, 120_000, `${where}.timeoutMs`),
   };
 }
 
@@ -84,7 +84,11 @@ function parseUpstreams(raw: unknown): Record<string, UpstreamConfig> {
     const allowed = ["endpoint", "keyFile", "onPrem", "timeoutMs"];
     const extra = Object.keys(value).filter(key => !allowed.includes(key));
     if (extra.length) fail(where, `remove ${unknownFields(extra, allowed)}`);
-    return [name, parseConnection(value as Record<string, unknown>, where)];
+    const rawUpstream = value as Record<string, unknown>;
+    return [name, {
+      ...parseConnection(rawUpstream, where),
+      timeoutMs: integer(rawUpstream.timeoutMs, DEFAULT_UPSTREAM_TIMEOUT_MS, 100, 600_000, `${where}.timeoutMs`),
+    }];
   }));
 }
 
@@ -110,6 +114,7 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
     model: p.model as string,
     ...(p.version === undefined ? {} : { version: p.version as string }),
     ...(p.sha256 === undefined ? {} : { sha256: p.sha256 as string }),
+    timeoutMs: integer(p.timeoutMs, DEFAULT_TIMEOUT_MS, 100, 120_000, `${where}.timeoutMs`),
     maxStateChars: integer(p.maxStateChars, DEFAULT_MAX_STATE_CHARS, 1, 200_000, `${where}.maxStateChars`),
   };
 }

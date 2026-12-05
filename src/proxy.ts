@@ -113,19 +113,32 @@ export async function proxyHandler(req: Request, options: ProxyOptions): Promise
   });
   const stream = body.stream === true;
   const contentType = stream ? "text/event-stream" : "application/json";
-  const timeout = AbortSignal.timeout(upstream.timeoutMs);
+  let upstreamKey: string | undefined;
+  try {
+    upstreamKey = await readConnectionKey(upstream, "proxy upstream");
+  } catch {
+    const message = `proxy upstream key file unreadable; check upstreams.${upstreamName}.keyFile in config.json`;
+    log(`adec serve: ${message}`);
+    await finish("failed");
+    return refuse(502, message, headers);
+  }
+
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), upstream.timeoutMs);
   let response: Response;
   try {
-    const upstreamKey = await readConnectionKey(upstream, "proxy upstream");
     response = await fetch(upstream.endpoint + PROXY_PATH, {
-      method: "POST", redirect: "error", signal: AbortSignal.any([timeout, req.signal]),
+      method: "POST", redirect: "error", signal: AbortSignal.any([deadline.signal, req.signal]),
       headers: { "content-type": "application/json", accept: contentType, ...(upstreamKey ? { authorization: `Bearer ${upstreamKey}` } : {}) },
       body: JSON.stringify({ ...body, model: pick.alias, reasoning_effort: pick.effort }),
     });
     status = response.status;
   } catch {
+    const timedOut = deadline.signal.aborted;
     await finish("failed");
-    return timeout.aborted ? refuse(504, "upstream timeout", headers) : refuse(502, "upstream request failed", headers);
+    return timedOut ? refuse(504, "upstream timeout", headers) : refuse(502, "upstream request failed", headers);
+  } finally {
+    clearTimeout(timer);
   }
   const receivedType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (!response.ok || receivedType !== contentType || !response.body) {

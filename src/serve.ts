@@ -123,7 +123,7 @@ export async function serve(options: ServeOptions): Promise<ServerHandle> {
     if (chat) {
       return proxyHandler(req, {
         ...state, upstream, shadowDir: shadow, pins, ...key, log,
-        // Keep the server idle timeout for the incoming request, then use the configured outbound timeouts.
+        // Keep the server idle timeout for the incoming request, then use the configured response-headers deadline.
         useUpstreamTimeout: () => server.timeout(req, 0),
       });
     }

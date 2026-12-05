@@ -153,7 +153,7 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       const minMargin = parseMinMargin(p.values["--min-margin"]);
       const provider = selectProvider(await loadConfig(home), p.values["--provider"]);
       const asked = p.values["--min-margin"] === undefined ? {} : { minMargin };
-      const d = await decide({ question, state: await state(p), pii: p.flags.has("--pii"), ...asked }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
+      const d = await decide({ question, state: await state(p), pii: p.flags.has("--pii"), ...asked, current: p.values["--current"], tags: p.values["--tags"]?.split(",") }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
       show(d, () => askReport(d, { labels: [...question.options.map(o => o.id), ...OUTCOME_WORDS] }, policy));
       return d.abstain ? EXIT.abstained : EXIT.ok;
     }

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Shadow rows (#47 AC1) can record the consumer's current option and tags for decisions, and current alias and effort for routes.
+
 ## [0.1.0] - 2026-12-03
 
 First release.

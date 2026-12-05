@@ -11,7 +11,7 @@ export const OUTCOME_WORDS = ["accepted", "rejected", "unknown"] as const;
 
 export interface Option { id: string; description?: string }
 export interface Question { questionId: string; instructions: string; options: Option[] }
-export interface AskRequest { question: Question; state: string; pii?: boolean; minMargin?: number }
+export interface AskRequest { question: Question; state: string; pii?: boolean; minMargin?: number; current?: string; tags?: string[] }
 
 /** What a provider adapter returns: probabilities over exactly the option ids. */
 /** The configured model name is reported, never a server-supplied string (it could reflect the key or the state). */
@@ -96,4 +96,11 @@ export function topTwo(question: Question, probabilities: Record<string, number>
     else if (p > second) second = p;
   }
   return { choice, margin: Math.max(0, best - Math.max(0, second)) };
+}
+
+export function parseTags(raw: unknown, where: string): string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > 8 || Array.from(raw).some(t => typeof t !== "string" || !/^[a-z0-9][a-z0-9._-]{0,31}$/.test(t)) || new Set(raw).size !== raw.length)
+    throw new UsageError(`${where}: tags must be at most 8 unique closed words (a-z, 0-9, '.', '_' or '-')`);
+  return [...raw];
 }

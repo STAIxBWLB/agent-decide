@@ -24,14 +24,16 @@ const JSON_FLAG = { "--json": "print the result as JSON (never colored)" } as co
 export const COMMANDS: readonly CommandSpec[] = [
   {
     name: "ask", group: "decide",
-    usage: "ask --question <file> (--state <text> | --state-file <file> | --state -) [--pii] [--min-margin <x>] [--provider <name>] [--json]",
+    usage: "ask --question <file> (--state <text> | --state-file <file> | --state -) [--pii] [--current <id>] [--tags <a,b>] [--min-margin <x>] [--provider <name>] [--json]",
     summary: "ask one choice question",
-    options: { "--question": "value", "--state": "value", "--state-file": "value", "--pii": "flag", "--min-margin": "value", "--provider": "value", ...json },
+    options: { "--question": "value", "--state": "value", "--state-file": "value", "--pii": "flag", "--current": "value", "--tags": "value", "--min-margin": "value", "--provider": "value", ...json },
     flags: {
       "--question": "question JSON file",
       "--state": "state text, or - to read it from stdin",
       "--state-file": "read the state from a file",
       "--pii": "state holds PII: ask on-prem providers only",
+      "--current": "current option id to record in the shadow log",
+      "--tags": "up to 8 unique comma-separated shadow tags",
       "--min-margin": "abstain below this margin, 0 to 1",
       "--provider": "provider name from config.json",
       ...JSON_FLAG,

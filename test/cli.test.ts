@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import * as fs from "node:fs/promises";
 import { EXIT, main } from "../src/cli.ts";
+import { readRecords } from "../src/shadow.ts";
 import { COMMANDS } from "../src/commands-table.ts";
 import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
@@ -24,7 +25,13 @@ test("ask decides (exit 0), abstains (exit 3) and logs to the shadow directory",
   const fake = fakeServer(() => systemOneAnswer({ implement: 0.7, review: 0.2, plan: 0.1 }));
   try {
     const s = setup(fake.url);
-    expect(await main(["ask", "--question", s.q, "--state", "fix it", "--json"], s.io)).toBe(EXIT.ok);
+    const args = ["ask", "--question", s.q, "--state", "fix it", "--json"];
+    expect(await main([...args, "--current", "review", "--tags", "ko,hard-case"], s.io)).toBe(EXIT.ok);
+    expect(await main([...args, "--current", "missing"], s.io)).toBe(EXIT.usage);
+    expect(await main([...args, "--tags", "ko,ko"], s.io)).toBe(EXIT.usage);
+    const rows = await readRecords(join(s.home, "shadow"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ current: "review", tags: ["ko", "hard-case"] });
     const d = JSON.parse(s.out[0]!);
     expect(d.choice).toBe("implement");
     expect(fake.seen[0]!.auth).toBe(`Bearer ${KEY}`);

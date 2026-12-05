@@ -33,7 +33,7 @@ const ROUTE_REQUEST_SCHEMA = obj({
 export const TOOLS = [
   { name: "adec_ask", description: "Ask one choice question; returns the decision with probabilities, margin and abstention. A proposal, never an action.",
     inputSchema: { type: "object", additionalProperties: false, required: ["question", "state"],
-      properties: { question: QUESTION_SCHEMA, state: str, pii: bool, minMargin: { type: "number" }, provider: str } } },
+      properties: { question: QUESTION_SCHEMA, state: str, pii: bool, minMargin: { type: "number" }, provider: str, current: str, tags: { type: "array", items: str } } } },
   { name: "adec_route", description: "Choose a model alias and effort from a routing policy (no pins: pins live in adec serve).",
     inputSchema: { type: "object", additionalProperties: false, required: ["request"], properties: { request: ROUTE_REQUEST_SCHEMA } } },
   { name: "adec_models", description: "Configured providers with pinned versions and calibration status (never keys).",
@@ -55,7 +55,7 @@ export function handlers(stdioHome?: string): Record<string, Handler> {
       const config = await loadConfig(home);
       const provider = selectProvider(config, a.provider as string | undefined);
       return decide({ question: parseQuestion(a.question), state: a.state as string, ...(a.pii === undefined ? {} : { pii: a.pii as boolean }),
-        ...(a.minMargin === undefined ? {} : { minMargin: parseMinMargin(a.minMargin) }) }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
+        ...(a.minMargin === undefined ? {} : { minMargin: parseMinMargin(a.minMargin) }), current: a.current as string | undefined, tags: a.tags as string[] | undefined }, provider, { shadowDir: shadowDir(home), fits: await loadFits(home) });
     },
     async adec_route(raw, ctx) {
       const home = sessionHome(ctx);

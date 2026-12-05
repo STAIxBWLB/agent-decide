@@ -5,7 +5,7 @@ import { EXIT, main } from "../src/cli.ts";
 import { UsageError } from "../src/contract.ts";
 import { parsePolicy } from "../src/policy.ts";
 import { PinStore, route, type RouteRequest } from "../src/route.ts";
-import { labelOutcome, routeReport } from "../src/shadow.ts";
+import { labelOutcome, readRecords, routeReport } from "../src/shadow.ts";
 import { fakeServer, provider, tempDir } from "./fakes.ts";
 
 const POLICY = {
@@ -146,6 +146,14 @@ test("route records take route outcome words and feed the per-policy report", as
   try {
     const shadow = join(tempDir(), "shadow");
     const r = await route(base, policy, provider(fake.url), { shadowDir: shadow, ...noKey });
+    const pinnedCurrent = { alias: "gpt-5.5", effort: "high" };
+    const taggedShadow = join(tempDir(), "shadow");
+    await route({ ...base, constraints: { ...base.constraints, current: pinnedCurrent } }, policy, provider(fake.url), { shadowDir: taggedShadow, ...noKey });
+    const [tagged] = await readRecords(taggedShadow);
+    expect(tagged).toMatchObject({ currentAlias: pinnedCurrent.alias, currentEffort: pinnedCurrent.effort });
+    const [oldShape] = await readRecords(shadow);
+    expect(oldShape).not.toHaveProperty("currentAlias");
+    expect(oldShape).not.toHaveProperty("currentEffort");
     await expect(labelOutcome(shadow, r.id, "accepted")).rejects.toThrow(UsageError);
     await labelOutcome(shadow, r.id, "completed");
     expect(await routeReport(shadow)).toEqual([{ policyId: "test.chat", routes: 1, byReason: { ok: 1 }, fallbackApplied: 0, pinned: 0, labelled: 1, outcomes: { completed: 1 } }]);

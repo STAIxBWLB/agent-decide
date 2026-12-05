@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ResultTooLarge, runTranscripts, type Tool, type TranscriptCase, type TranscriptResult } from "@staix/mcp-stdio";
 import pkg from "../package.json" with { type: "json" };
 import { main } from "../src/cli.ts";
+import { readRecords } from "../src/shadow.ts";
 import { FRAME_BYTES, serveOptions } from "../src/mcp.ts";
 import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
@@ -37,7 +38,9 @@ test("AC9: initialize, tools/list and each tool over a spawned adec mcp; invalid
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
       { jsonrpc: "2.0", id: 2, method: "tools/list" },
-      call(3, "adec_ask", { question, state: "STATE-SENTINEL" }),
+      call(3, "adec_ask", { question, state: "STATE-SENTINEL", current: "review", tags: ["ko"] }),
+      call(10, "adec_ask", { question, state: "s", current: "missing" }),
+      call(11, "adec_ask", { question, state: "s", tags: ["ko", "ko"] }),
       call(4, "adec_ask", { question: bad, state: "s" }),
       call(5, "adec_models", {}),
       call(6, "adec_shadow_report", {}),
@@ -50,6 +53,10 @@ test("AC9: initialize, tools/list and each tool over a spawned adec mcp; invalid
     expect(by.get(2).result.tools.map((t: any) => t.name)).toEqual(["adec_ask", "adec_route", "adec_models", "adec_shadow_label", "adec_shadow_report"]);
     const decision = JSON.parse(by.get(3).result.content[0].text);
     expect(decision).toMatchObject({ choice: "implement", abstain: false });
+    const rows = await readRecords(join(home, "shadow"));
+    expect(rows.find(row => row.id === decision.id)).toMatchObject({ current: "review", tags: ["ko"] });
+    expect(by.get(10).result.isError).toBe(true);
+    expect(by.get(11).result.isError).toBe(true);
     expect(by.get(4).result.isError).toBe(true);
     const err: string[] = [];
     await main(["ask", "--question", join(home, "bad.json"), "--state", "s"], { out: () => {}, err: s => err.push(s), env: { ADEC_HOME: home } });

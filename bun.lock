@@ -5,7 +5,7 @@
     "": {
       "name": "@staix/agent-decide",
       "dependencies": {
-        "@staix/agent-hosts": "0.6.0",
+        "@staix/agent-hosts": "0.7.0",
         "@staix/cli-output": "0.1.6",
         "@staix/mcp-stdio": "1.2.1",
       },
@@ -19,7 +19,7 @@
   "packages": {
     "@staix/agent-console": ["@staix/agent-console@0.2.0", "", { "bin": { "acon": "bin/acon.js" } }, "sha512-FSthEczbMWG2XSfxlMSZjtNkOcRj3J9xmtDdPBpE3uAvp1N8ZW74K3OxJAQ8ustESgJ6ahAJ/DLTaQLqhLmLGA=="],
 
-    "@staix/agent-hosts": ["@staix/agent-hosts@0.6.0", "", {}, "sha512-umaokwQ4dI/driQ1uLo04zhIuEsQDlKUY2Ax+5tV6cxBQCa4spDdwd//bCwEkgP1hH5CLnMIkPK2nMSNmrUOaw=="],
+    "@staix/agent-hosts": ["@staix/agent-hosts@0.7.0", "", {}, "sha512-cJjDGolr9oln9Ot52ljQlo7OM/1tmN+coFv67cih5yGLYvJcgkzVfUiXkcgffIswwxfLdvqOfkCVD4Zep8uLcg=="],
 
     "@staix/cli-output": ["@staix/cli-output@0.1.6", "", {}, "sha512-K6A1plpFQIeZigtCTevbOJwWYJpn4UjP6XhDFqbrXwK3DMejZA3s5skxLDzorkqDv5t45KpbwkLoznK8HiKuUA=="],
 

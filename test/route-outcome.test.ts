@@ -81,3 +81,29 @@ test("eval and calibrate accept the content-free policy set without provider con
   expect(await main(["calibrate", ...args, "--confirm"], io)).toBe(EXIT.usage);
   expect(errors.at(-1)).toContain("--confirm");
 });
+
+test("#57: optional schema marker validates and stays present only if supplied", () => {
+  const legacy = row("a", 0.5, "completed_first_pass");
+  const marked = { ...legacy, schema: ROUTE_OUTCOME_SET_SCHEMA };
+  expect(parseRouteOutcomeSet(JSON.stringify(legacy))).toEqual([legacy]);
+  expect(parseRouteOutcomeSet(JSON.stringify(marked))).toEqual([marked]);
+  for (const schema of ["unknown-schema-canary", null, 1, { value: ROUTE_OUTCOME_SET_SCHEMA }]) {
+    expect(() => parseRouteOutcomeSet(JSON.stringify({ ...legacy, schema })))
+      .toThrow(/^route outcome set line 1\.schema: use agent-decide\.route-outcome-set\/v1$/);
+  }
+});
+
+test("#57: route-outcome field errors describe accepted formats without input values", () => {
+  const valid = row("a", 0.5, "completed_first_pass");
+  const refused = "REFUSED VALUE CANARY";
+  const formats = {
+    policyId: "1-50 characters of a-z, 0-9, '.', '_' or '-'",
+    alias: "1-64 characters of a-z, 0-9, '.', '_', '/', ':' or '-'",
+    effort: "1-16 characters of a-z, 0-9, '_' or '-'",
+  };
+  for (const [field, format] of Object.entries(formats)) {
+    expect(() => parseRouteOutcomeSet(JSON.stringify({ ...valid, [field]: refused }))).toThrow(
+      new Error(`route outcome set line 1.${field}: use ${format}, starting with a letter or digit`),
+    );
+  }
+});

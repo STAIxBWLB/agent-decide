@@ -69,3 +69,13 @@ test("#55: new decision and linked outcome rows carry explicit PII flags", async
     expect(fake.seen).toHaveLength(1);
   } finally { fake.stop(); }
 });
+
+test("#57: complete JSON rejected by the projection counts as invalid, not torn", async () => {
+  const dir = shadowDir(tempDir());
+  mkdirSync(dir);
+  writeFileSync(join(dir, "2026-11.jsonl"), jsonl(legacy, { ...legacy, id: id(2), stateSha256: "secret canary" }));
+  const records = await Array.fromAsync(exportShadow(dir));
+  expect(records).toHaveLength(2);
+  expect(records.at(-1)).toMatchObject({ type: "trailer", schema: SHADOW_EXPORT_SCHEMA, exported: 1, incomplete: true, tornLines: 0, invalidRows: 1 });
+  expect(JSON.stringify(records)).not.toContain("secret canary");
+});

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-06
+
 - Add shadow-only account placement with repository allowlists, on-prem and quota rules, pace scoring, and limit-hit reporting (#60).
 
 ## [0.3.0] - 2026-12-06

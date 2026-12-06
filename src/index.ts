@@ -16,3 +16,6 @@ export { setup, SETUP_TARGETS, type SetupItem, type SetupMode, type SetupOptions
 export { parseGateFile, shadowGate, type GateFile, type GateReport } from "./gate.ts";
 export { exportShadow, SHADOW_EXPORT_SCHEMA, type ShadowExportTrailer } from "./shadow-export.ts";
 export { parseRouteOutcomeSet, evaluateRouteOutcomes, calibrateRouteOutcomes, ROUTE_OUTCOME_SET_SCHEMA, type RouteOutcomeRow } from "./route-outcome.ts";
+export { place, type PlacementDecision } from "./place.ts";
+export { parsePlacementRequest, type PlacementRequest, type PlacementProposal } from "./placement.ts";
+export { placementReport, type PlacementReport } from "./shadow.ts";

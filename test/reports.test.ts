@@ -100,6 +100,11 @@ async function setupHome() {
     candidates: [{ alias: "fast", efforts: ["low"], onPrem: true, description: "DESCRIPTION-SENTINEL" }, { alias: "big", efforts: ["high"], onPrem: true }], default: { alias: "big", effort: "high" } }));
   writeFileSync(join(home, "req.json"), JSON.stringify({ policyId: "chat", evidence: "EVIDENCE-SENTINEL", constraints: { contextTokens: 1 } }));
   writeFileSync(join(home, "gate.json"), JSON.stringify({ questions: { [question.questionId]: { minLabelled: 1, maxAbstainRate: 0.2, maxP95LatencyMs: 50 } } }));
+  writeFileSync(join(home, "placement.json"), JSON.stringify({
+    tool: "claude", repoId: "repo-1", pii: true,
+    policy: { policyId: "quota", candidates: [{ account: "plan-1", tool: "claude", alias: "model-1", effort: "low", contextPolicy: "compact", onPrem: true, allow: ["repo-1"] }] },
+    ledger: { at: "2026-12-06T00:00:00Z", accounts: [{ label: "plan-1", tool: "claude", usedFraction: 0.2, elapsedFraction: 0.4, resetAt: "2026-12-09T00:00:00Z" }] },
+  }));
   return { fake, home };
 }
 
@@ -119,6 +124,7 @@ test("conformance over every command: human output fits 80 columns, color on/off
     const argvs: Record<string, () => string[]> = {
       ask: () => ["ask", "--question", at("q.json"), "--state", "STATE-SENTINEL"],
       route: () => ["route", "--request", at("req.json")],
+      "route placement": () => ["route", "placement", "--request", at("placement.json")],
       eval: () => ["eval", "--question", at("q.json"), "--set", at("set.jsonl"), "--rows-out", at(`rows-${++n}.jsonl`)],
       "eval compare": () => ["eval", "compare", at("rows.jsonl"), at("rows.jsonl"), "--seed", "1"],
       predict: () => ["predict", "--question", at("q.json"), "--set", at("unl.jsonl"), "--rows-out", at(`preds-${++n}.jsonl`)],

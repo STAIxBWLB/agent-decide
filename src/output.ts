@@ -2,6 +2,8 @@
 // error lines come from the package; no other file in src/ imports it or writes terminal codes (scripts/check-boundary.ts).
 import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolveColor, streamEnv, streamWidth, wrap, type Span } from "@staix/cli-output";
 import type { RouteOutcomeCalibration, RouteOutcomeEvaluation } from "./route-outcome.ts";
+import type { PlacementDecision } from "./place.ts";
+import type { PlacementReport } from "./shadow.ts";
 import type { manifest } from "./mcp.ts";
 
 export const TOOL = "adec";
@@ -293,7 +295,19 @@ export function setupReportText(s: SetupView, policy: OutputPolicy): string {
   return done(r, policy);
 }
 
+export function placementText(value: PlacementDecision, policy: OutputPolicy): string {
+  const r = report(policy).header("adec", "route placement", value.policyId);
+  r.bullet(value.abstain ? "warn" : "ok", value.reason);
+  r.kv([
+    ["tool", value.tool], ["account", value.account ?? "-"], ["model", value.alias ?? "-"],
+    ["effort", value.effort ?? "-"], ["context policy", value.contextPolicy ?? "-"], ["pace", fmt(value.pace)],
+  ]);
+  if (!value.abstain) r.section("Outcome").note("Use limit_hit if the account reached its limit.").next(`adec shadow label ${value.id} no_limit_hit`);
+  return done(r, policy);
+}
+
 export interface ShadowView {
+  placements?: readonly PlacementReport[];
   questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreement: number | null }[];
   policies: readonly { policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number; labelled: number; outcomes: Record<string, number> }[];
 }
@@ -301,7 +315,7 @@ const words = (o: Record<string, number>) => counts(o).map(([k, n]) => `${n} ${k
 export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolicy): string {
   // The directory is a path: shortened in the middle to fit the header line (the full path is in the error messages and README).
   const r = report(policy).header("adec", "shadow report", middle(dir, lineWidth(policy) - " adec shadow report  ".length));
-  if (!s.questions.length && !s.policies.length) {
+  if (!s.questions.length && !s.policies.length && !s.placements?.length) {
     return done(r.bullet("absent", "no decisions or routes yet").note("adec ask and adec route record here; see adec help ask."), policy);
   }
   r.section("Questions", String(s.questions.length));
@@ -312,6 +326,10 @@ export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolic
   if (s.policies.length) r.table(["policy", "routes", "fallback", "pinned", "labelled", "by reason", "outcomes"],
     s.policies.map(p => [p.policyId, String(p.routes), String(p.fallbackApplied), String(p.pinned), String(p.labelled), words(p.byReason), words(p.outcomes)]), 6, { columnCaps: [20, null, null, null, null, 20, null], clip: true });
   else r.bullet("absent", "none");
+  if (s.placements?.length) r.section("Placements", String(s.placements.length))
+    .table(["policy", "proposals", "abstentions", "labelled", "limit hits", "no hit"],
+      s.placements.map(p => [p.policyId, String(p.placements), String(p.abstentions), String(p.labelled), String(p.limitHits), String(p.noLimitHits)]),
+      4, { columnCaps: [20, null, null, null, null, null], clip: true });
   return done(r, policy);
 }
 

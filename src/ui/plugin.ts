@@ -105,7 +105,7 @@ export function createConsolePlugin(home?: string): AdecConsolePlugin {
         let rows;
         try { rows = await readRecords(shadow); } catch { return { items: [] }; }
         const labelled = new Set(rows.flatMap(r => (r.kind === "outcome" ? [r.id] : [])));
-        const open = rows.filter((r): r is Exclude<typeof r, { kind: "outcome" }> => r.kind !== "outcome" && !labelled.has(r.id)).slice(-INBOX_MAX).reverse();
+        const open = rows.filter((r): r is Extract<typeof r, { kind: "decision" | "route" }> => (r.kind === "decision" || r.kind === "route") && !labelled.has(r.id)).slice(-INBOX_MAX).reverse();
         return {
           items: open.map(r => {
             const isRoute = r.kind === "route";

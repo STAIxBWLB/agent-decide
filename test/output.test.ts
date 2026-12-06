@@ -79,17 +79,18 @@ for (const name of ["legacy-split", "table-compat", "empty-style"]) {
 test("conformance 1: golden help with color off and with --color=always", async () => {
   const off = await run(["help"]);
   expect(off.code).toBe(EXIT.ok);
-  expect(off.out.split("\n").slice(0, 5)).toEqual([
+  expect(off.out.split("\n").slice(0, 6)).toEqual([
     "Usage: adec <command> [<args>] [--color=auto|always|never]",
     "",
     "Decide",
-    "  ask    ask one choice question",
-    "  route  choose a model alias and effort from a policy",
+    "  ask              ask one choice question",
+    "  route            choose a model alias and effort from a policy",
+    "  route placement  propose an account for the requested tool",
   ]);
   const on = await run(["help", "--color=always"]);
   expect(on.out.split("\n")[0]).toBe("\x1b[1;34mUsage: adec <command> [<args>] [--color=auto|always|never]\x1b[0m");
   expect(on.out.split("\n")[2]).toBe("\x1b[1;35mDecide\x1b[0m");
-  expect(on.out).toContain("  \x1b[34mask  \x1b[0m  ask one");
+  expect(on.out).toContain("  \x1b[34mask            \x1b[0m  ask one");
   expect(on.out.replace(/\x1b\[[0-9;]*m/g, "")).toBe(off.out);
   const one = await run(["help", "ask"]);
   expect(one.out.split("\n")[0]).toBe("Usage");

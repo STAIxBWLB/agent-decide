@@ -43,12 +43,13 @@ Requires Bun >= 1.4.4. From a checkout: `bun install --frozen-lockfile`, then ru
 Every command takes `--color=auto|always|never` (default `auto`: `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, then whether the stream is a terminal; stdout and stderr are decided separately). `--json` is never colored. `adec help` lists the commands by group; `adec help <command>`, `adec <command> --help` and `-h` show its usage, flags, examples and details (exit 0). The list below is checked against `src/commands-table.ts` by the tests.
 
 - `adec ask --question <file> (--state <text> | --state-file <file> | --state -) [--pii] [--current <id>] [--tags <a,b>] [--min-margin <x>] [--provider <name>] [--json]`: ask one question. Exit 0 with a choice, 3 when abstaining, 2 on a usage or configuration error. The decision carries the probabilities over the options, `margin` (top-1 minus top-2, computed by adec; the server's own `confidence` is not used), `abstain` with a closed `reason` (`ok`, `low_margin`, `off_prem`, `timeout`, `http`, `malformed`, `outside_options`, `state_too_long`), `labelMass` for the logits provider, and the decider's provider, model, optional configured version and latency. `choice` is null whenever `abstain` is true; a failure is never turned into a default answer. Use `--current <id>` and `--tags <a,b>` to record the consumer's current option id and up to eight unique closed-word tags in the shadow log.
+- `adec route placement --request <file>|- [--json]`: record a placement proposal for an account of the requested tool. Exit 3 when no account is eligible.
 - `adec eval (--question <file> | --policy <id>) --set <file> [--provider <name>] [--limit <n>] [--min-margin <x>] [--rows-out <file>] [--flip-question <file>] [--json]`: replay a JSONL set of `{ "id"?, "state", "label", "pii"?, "tags"? }` rows sequentially. Reports accuracy over answered rows, coverage, macro-F1, ECE (10 bins on the top probability), multi-class Brier, p50/p95 latency and abstentions by reason. PII rows are skipped for off-prem providers. Writes no shadow records. Optional configured `version` appears next to `model`.
 - `adec predict --question <file> --set <file> --rows-out <file> [--provider <name>] [--flip-question <file>]`: label-free replay for a stage that must not see labels. The set has `{ "id", "state", "pii"?, "tags"? }` rows (no `label`; every row needs a unique `id`). Writes one record per row to a new 0600 file in the `--rows-out` format below without `label` and `rowSha256`, plus `stateSha256` (SHA-256 of the UTF-8 JSON encoding of the state), `rowSha256ByOption` (for each option id, SHA-256 of `[state, optionId]`) and `run` (`questionId`, `provider`, `model`, `version`?, `flip`). No shadow record, no metric.
 - `adec score --rows <file> --labels <file> [--rows-out <file>] [--json]`: join `predict` records to a `{ "id", "label" }` JSONL file by `id` (a missing, duplicate or extra id is a usage error) and print the same report as `eval`. `--rows-out` writes the joined records in the eval row format, so `eval compare` works on them unchanged. `predict` then `score` gives the same report and rows as `eval` on the same set.
 - `adec eval compare <a> <b> --seed <n> [--resamples <n>] [--json]`: compare two per-row JSONL files from `--rows-out`. Reports paired counts (`bothCorrect`, `aOnly`, `bOnly`, `bothWrong`), accuracies, `diff` (B minus A), exact two-sided McNemar p, a paired percentile bootstrap 95% interval, answer agreement and per-tag accuracies/differences. It makes no winner recommendation. An abstention counts as wrong here, so comparison accuracy has a different denominator from eval's answered-only accuracy. `--seed` is required (integer 0 to 4294967295); `--resamples` defaults to 2000 (positive safe integer).
 - `adec shadow label <id> <label> [--json]`: record what actually happened: for a decision, one of its option ids or `accepted`, `rejected`, `unknown`; for a route, `completed`, `failed`, `retried` or `unknown`.
-- `adec shadow report [--json]`: per question, decisions, abstentions by reason, labelled count and agreement between choices and outcome labels; per routing policy, routes by reason, fallbacks, pins and outcome labels.
+- `adec shadow report [--json]`: per question, decisions, abstentions by reason, labelled count and agreement between choices and outcome labels; per routing policy, routes by reason, fallbacks, pins and outcome labels. Placement totals and limit-hit labels are grouped by placement policy.
 - `adec shadow export --format jsonl [--cursor <token>]`: export content-free decision, route and outcome rows, followed by a cursor trailer.
 - `adec shadow gate --gate <file> [--since <date>] [--json]`: measure read-only shadow evidence against configured thresholds.
 - `adec providers [--json]`: configured providers (never keys).
@@ -143,7 +144,51 @@ Merge those fields into the existing configuration with its `providers` map. In 
 
 ## Shadow log
 
-`$ADEC_HOME/shadow/YYYY-MM.jsonl`, append-only, mode 0600. Each decision row holds the id, time, questionId, option ids, choice, margin, abstention and reason, provider, model, optional configured version, latency, label mass and the sha256 of the state. It never holds the state, the instructions or option descriptions. Route rows hold the policy, the pick, the reason and rules, pin and fallback flags, optional configured decider version, the context size and the sha256 of the turn id and the evidence. `adec shadow label` takes a route id with `completed`, `failed`, `retried` or `unknown`; `adec shadow report --json` returns `{ questions, policies }`.
+`$ADEC_HOME/shadow/YYYY-MM.jsonl`, append-only, mode 0600. Each decision row holds the id, time, questionId, option ids, choice, margin, abstention and reason, provider, model, optional configured version, latency, label mass and the sha256 of the state. It never holds the state, the instructions or option descriptions. Route rows hold the policy, the pick, the reason and rules, pin and fallback flags, optional configured decider version, the context size and the sha256 of the turn id and the evidence. `adec shadow label` takes a route id with `completed`, `failed`, `retried` or `unknown`; `adec shadow report --json` returns `{ questions, policies, placements }`.
+
+### Account placement
+
+`adec route placement --request placement.json --json` (or `--request -` for stdin) accepts one snapshot and policy. Example:
+
+```json
+{
+  "tool": "claude",
+  "repoId": "project-1",
+  "policy": {
+    "policyId": "subscription-pacing",
+    "candidates": [
+      {
+        "account": "plan-a",
+        "tool": "claude",
+        "alias": "model-1",
+        "effort": "low",
+        "contextPolicy": "compact",
+        "onPrem": true,
+        "allow": ["project-1"]
+      }
+    ]
+  },
+  "ledger": {
+    "at": "2026-12-06T00:00:00Z",
+    "medianSessionFraction": 0.05,
+    "accounts": [
+      {
+        "label": "plan-a",
+        "tool": "claude",
+        "usedFraction": 0.15,
+        "elapsedFraction": 0.5,
+        "resetAt": "2026-12-10T00:00:00Z"
+      }
+    ]
+  }
+}
+```
+
+Use opaque labels for account and repo IDs. The policy's per-candidate `allow` lists exact repo IDs, with missing or empty lists denying all repositories. `onPrem: true` declares that both the account and model stay on-prem. Set `pii: true` or `private: true` for sensitive input. The request may also carry a `taskClass` label and `startedBy: "person"` or `"hub"`. The proposal always keeps the requested tool.
+
+Hard rules exclude disallowed, off-prem, exhausted or unmeasurable accounts before pace scoring. Credit accounts may include `credits: { remaining, monthlyCap, spentThisMonth }` in the ledger. When provided, `medianSessionFraction` sets the minimum remaining fraction for an eligible account. The lowest eligible pace (`usedFraction / elapsedFraction`) wins. The model, effort and context policy come from the candidate. The library entry point `place(request, shadowDir)` returns the same proposal. No provider is contacted and no session is started or changed.
+
+Record whether the account hit its limit using `adec shadow label <id> limit_hit` or `no_limit_hit`. `adec shadow report` shows proposals, abstentions and both outcome counts by policy. Placement rows keep only account and repo labels, pace, rule codes and shadow metadata. The existing v1 export remains scoped to decision, route and outcome rows.
 
 ### Incremental shadow export
 

@@ -51,6 +51,15 @@ export const COMMANDS: readonly CommandSpec[] = [
     details: "Exit 0 with a pick (a fallback included), 3 with no candidate. The CLI never pins; pins live in adec serve.",
   },
   {
+    name: "route placement", group: "decide",
+    usage: "route placement --request <file>|- [--json]",
+    summary: "propose an account for the requested tool",
+    options: { "--request": "value", ...json },
+    flags: { "--request": "placement request JSON file, or - for stdin", ...JSON_FLAG },
+    examples: ["adec route placement --request placement.json --json"],
+    details: "Records a shadow proposal. Exit 0 with an account or 3 when no candidate is eligible.",
+  },
+  {
     name: "eval", group: "evaluate",
     usage: "eval (--question <file> | --policy <id>) --set <file> [--provider <name>] [--limit <n>] [--min-margin <x>] [--rows-out <file>] [--flip-question <file>] [--json]",
     summary: "replay a labelled JSONL set and report metrics",
@@ -122,15 +131,15 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     name: "shadow label", group: "shadow log",
     usage: "shadow label <id> <label> [--json]",
-    summary: "record the outcome of a decision or route",
+    summary: "record the outcome of a shadow proposal",
     options: json, flags: JSON_FLAG,
     examples: ["adec shadow label 0f3a9c2e5b7d4e1f8a6b2c9d0e1f2a3b accepted"],
-    details: "A decision takes one of its option ids or accepted, rejected, unknown; a route takes completed, failed, retried or unknown.",
+    details: "A decision takes one of its option ids or accepted, rejected, unknown; a route takes completed, failed, retried or unknown. A placement takes limit_hit or no_limit_hit.",
   },
   {
     name: "shadow report", group: "shadow log",
     usage: "shadow report [--json]",
-    summary: "summarize decisions and routes with their outcomes",
+    summary: "summarize shadow proposals and outcomes",
     options: json, flags: JSON_FLAG, examples: [],
   },
   {

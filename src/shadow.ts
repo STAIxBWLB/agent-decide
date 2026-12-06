@@ -21,7 +21,12 @@ export interface RouteRecord {
 }
 /** What happened to a routed turn. */
 export const ROUTE_OUTCOME_WORDS = ["completed", "failed", "retried", "unknown"] as const;
-type ShadowRecord = DecisionRecord | OutcomeRecord | RouteRecord;
+export interface PlacementRecord {
+  v: 1; kind: "placement"; id: string; at: string; policyId: string; repoId: string;
+  account: string | null; pace: number | null; pii: boolean; rules: string[];
+}
+const PLACEMENT_OUTCOMES = ["limit_hit", "no_limit_hit"] as const;
+type ShadowRecord = DecisionRecord | OutcomeRecord | RouteRecord | PlacementRecord;
 
 const FILE_BYTES = 256 * 1024 * 1024;
 const ID = /^[0-9a-f]{32}$/;
@@ -56,6 +61,10 @@ export async function appendRouteOutcome(dir: string, id: string, label: "comple
   await append(dir, at, row);
 }
 
+export async function appendPlacement(dir: string, row: PlacementRecord): Promise<void> {
+  await append(dir, new Date(row.at), row);
+}
+
 export async function readRecords(dir: string): Promise<ShadowRecord[]> {
   let files: string[];
   try { files = (await readdir(dir)).filter(f => /^\d{4}-\d{2}\.jsonl$/.test(f)).sort(); }
@@ -71,7 +80,7 @@ export async function readRecords(dir: string): Promise<ShadowRecord[]> {
       if (!line.trim()) continue;
       try {
         const row = JSON.parse(line);
-        if (row?.v === 1 && (row.kind === "decision" || row.kind === "outcome" || row.kind === "route")) rows.push(row);
+        if (row?.v === 1 && (row.kind === "decision" || row.kind === "outcome" || row.kind === "route" || row.kind === "placement")) rows.push(row);
       } catch { /* a torn last line from a crash is skipped, not fatal */ }
     }
   }
@@ -92,11 +101,13 @@ export async function labelOutcome(dir: string, id: string, label: string, at = 
  */
 export async function recordOutcome(dir: string, id: string, label: string, at = new Date(), identitySha256?: string): Promise<OutcomeRecord> {
   if (typeof dir !== "string" || !dir) throw new UsageError("shadow label: give the shadow directory");
-  if (typeof id !== "string" || !ID.test(id)) throw new UsageError("shadow label: give the 32-hex id printed by adec ask or adec route");
+  if (typeof id !== "string" || !ID.test(id)) throw new UsageError("shadow label: give the 32-hex id printed by adec ask or adec route or adec route placement");
   if (typeof label !== "string") throw new UsageError("shadow label: give the label as a string");
-  const record = (await readRecords(dir)).find((r): r is DecisionRecord | RouteRecord => (r.kind === "decision" || r.kind === "route") && r.id === id);
-  if (!record) throw new UsageError(`shadow label: no decision or route ${id} in the shadow log; check ADEC_HOME`);
-  const allowed: readonly string[] = record.kind === "route" ? ROUTE_OUTCOME_WORDS : [...record.options, ...OUTCOME_WORDS];
+  const record = (await readRecords(dir)).find((r): r is Exclude<ShadowRecord, OutcomeRecord> => r.kind !== "outcome" && r.id === id);
+  if (!record) throw new UsageError(`shadow label: no decision, route or placement ${id} in the shadow log; check ADEC_HOME`);
+  if (record.kind === "placement" && record.account === null) throw new UsageError("shadow label: a placement without an account has no limit outcome");
+  const allowed: readonly string[] = record.kind === "route" ? ROUTE_OUTCOME_WORDS
+    : record.kind === "placement" ? PLACEMENT_OUTCOMES : [...record.options, ...OUTCOME_WORDS];
   if (!OPTION_ID.test(label) || !allowed.includes(label)) throw new UsageError(`shadow label: use one of ${allowed.join(", ")}`);
   if (identitySha256 !== undefined && !/^[0-9a-f]{64}$/.test(identitySha256)) throw new UsageError("shadow label: the actor identity hash must be 64 hex characters");
   const row: OutcomeRecord = { v: 1, kind: "outcome", id, at: at.toISOString(), label, ...(record.pii === undefined ? {} : { pii: record.pii }), ...(identitySha256 === undefined ? {} : { identitySha256 }) };
@@ -157,4 +168,33 @@ export async function routeReport(dir: string): Promise<PolicyReport[]> {
     by.set(r.policyId, p);
   }
   return [...by.values()].sort((a, b) => a.policyId.localeCompare(b.policyId));
+}
+
+export interface PlacementReport {
+  policyId: string;
+  placements: number;
+  abstentions: number;
+  labelled: number;
+  limitHits: number;
+  noLimitHits: number;
+}
+
+export async function placementReport(dir: string): Promise<PlacementReport[]> {
+  checkDir(dir, "placementReport");
+  const rows = await readRecords(dir);
+  const outcomes = new Map(rows.flatMap(row => row.kind === "outcome" ? [[row.id, row.label] as const] : []));
+  const byPolicy = new Map<string, PlacementReport>();
+  for (const row of rows) {
+    if (row.kind !== "placement") continue;
+    const result = byPolicy.get(row.policyId) ?? {
+      policyId: row.policyId, placements: 0, abstentions: 0, labelled: 0, limitHits: 0, noLimitHits: 0,
+    };
+    result.placements++;
+    if (row.account === null) result.abstentions++;
+    const label = outcomes.get(row.id);
+    if (label === "limit_hit") { result.labelled++; result.limitHits++; }
+    if (label === "no_limit_hit") { result.labelled++; result.noLimitHits++; }
+    byPolicy.set(row.policyId, result);
+  }
+  return [...byPolicy.values()].sort((a, b) => a.policyId.localeCompare(b.policyId));
 }

@@ -9,17 +9,18 @@ import { compareRows, evaluate, parseCompareOptions, parseEvalOptions, parseLabe
 import { loadGateFile, parseGateSince, shadowGate } from "./gate.ts";
 import { readJsonBounded, readStdinBounded, readTextBounded } from "./io.ts";
 import { listenMcp, manifest, serveMcp } from "./mcp.ts";
+import { place } from "./place.ts";
 import { loadPolicy } from "./policy.ts";
 import { calibrateRouteOutcomes, evaluateRouteOutcomes, parseRouteOutcomeSet } from "./route-outcome.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import {
-  askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, manifestReportText, modelsReportText, outputPolicy, predictText, setupReportText,
+  askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, manifestReportText, modelsReportText, outputPolicy, placementText, predictText, setupReportText,
   providersReport, routeOutcomeCalibrationText, routeOutcomeEvalText, routeReportText, serveListening, shadowGateText, shadowReportText, usageErrorText, warningText, type OutputPolicy, type Terminal,
 } from "./output.ts";
 import { serve, VERSION } from "./serve.ts";
 import { setup, type SetupTarget } from "./setup.ts";
 import { exportShadow } from "./shadow-export.ts";
-import { labelOutcome, routeReport, shadowDir, shadowReport } from "./shadow.ts";
+import { labelOutcome, placementReport, routeReport, shadowDir, shadowReport } from "./shadow.ts";
 
 const QUESTION_BYTES = 64 * 1024, REQUEST_BYTES = 1024 * 1024, STATE_BYTES = 1024 * 1024, SET_BYTES = 64 * 1024 * 1024;
 export const EXIT = { ok: 0, error: 1, usage: 2, abstained: 3 } as const;
@@ -258,6 +259,16 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
       show({ fit, saved }, () => calibrateReport({ fit, saved }, rerunCommand(p), policy));
       return EXIT.ok;
     }
+    case "route placement": {
+      noPositional(p);
+      const file = need(p, "--request");
+      const request = file === "-"
+        ? parseJson(await readStdinBounded(REQUEST_BYTES, "placement request"), "placement request")
+        : await readJsonBounded(file, REQUEST_BYTES, "placement request file");
+      const result = await place(request, shadowDir(home));
+      show(result, () => placementText(result, policy));
+      return result.abstain ? EXIT.abstained : EXIT.ok;
+    }
     case "route": {
       noPositional(p);
       const file = need(p, "--request");
@@ -330,7 +341,9 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
     case "shadow report": {
       noPositional(p);
       const questions = await shadowReport(shadowDir(home)), policies = await routeReport(shadowDir(home));
-      show({ questions, policies }, () => shadowReportText({ questions, policies }, join(home, "shadow"), policy));
+      const placements = await placementReport(shadowDir(home));
+      const result = { questions, policies, placements };
+      show(result, () => shadowReportText(result, shadowDir(home), policy));
       return EXIT.ok;
     }
     case "shadow export": {

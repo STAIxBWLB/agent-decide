@@ -55,10 +55,12 @@ const schemas = {
   },
 } satisfies Record<string, { required: Record<string, Check>; optional: Record<string, Check> }>;
 
-function projectRow(line: Buffer): Record<string, unknown> | undefined {
+function projectRow(line: Buffer): Record<string, unknown> | null | undefined {
   const raw = JSON.parse(line.toString("utf8")) as Record<string, unknown> | null;
   if (!raw || raw.v !== 1 || !id(raw.id) || !isoTime(raw.at)) return;
   const kind = raw.kind;
+  // Placement uses its own row type, outside the decision/route/outcome v1 export.
+  if (kind === "placement") return null;
   if (kind !== "decision" && kind !== "route" && kind !== "outcome") return;
   const { required, optional } = schemas[kind];
   const row: Record<string, unknown> = { v: 1, kind, id: raw.id, at: raw.at, pii: typeof raw.pii === "boolean" ? raw.pii : null };
@@ -150,11 +152,11 @@ export async function* exportShadow(dir: string, cursor?: string): AsyncGenerato
     for await (const { end, line } of lines(join(dir, name), offset)) {
       if (line === null) tornLines++;
       else if (line.toString("utf8").trim()) {
-        let row: Record<string, unknown> | undefined;
+        let row: Record<string, unknown> | null | undefined;
         try { row = projectRow(line); }
         catch { tornLines++; offset = end; continue; }
         if (row === undefined) invalidRows++;
-        else { exported++; yield row; }
+        else if (row !== null) { exported++; yield row; }
       }
       offset = end;
     }

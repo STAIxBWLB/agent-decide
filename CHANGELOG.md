@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add shadow-only account placement with repository allowlists, on-prem and quota rules, pace scoring, and limit-hit reporting (#60).
+
 ## [0.3.0] - 2026-12-06
 
 - Count invalid rows in shadow export trailers, clarify route-outcome field formats in errors, and accept an optional v1 schema marker (#57).

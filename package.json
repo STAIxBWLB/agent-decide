@@ -1,6 +1,6 @@
 {
   "name": "@staix/agent-decide",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Decision layer for the agent family: typed decisions and model routing over System One models, with calibration, abstention and shadow evaluation (adec)",
   "license": "MIT",
   "type": "module",

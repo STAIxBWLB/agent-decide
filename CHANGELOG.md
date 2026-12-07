@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Report adapter SHA-256 provenance in `adec models`. Calibration fits become stale when the configured weights or adapter hash differs from the recorded value, including older fits that lack a now-configured hash.
+
 ## [0.3.1] - 2026-12-06
 
 - Add shadow-only account placement with repository allowlists, on-prem and quota rules, pace scoring, and limit-hit reporting (#60).

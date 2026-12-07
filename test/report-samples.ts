@@ -19,7 +19,7 @@ export const providers = [
   { name: "cloud", kind: "logits", model: "gpt-4.1-mini-2025-04-14", onPrem: false, endpoint: "https://api.example.com/v1/some/very/long/path/that/needs/shortening/chat/completions", default: false },
 ];
 export const models = [
-  { name: "local", kind: "systemone", model: "qwen3-8b", version: "2026-11", sha256: "ab".repeat(32), onPrem: true, default: true,
+  { name: "local", kind: "systemone", model: "qwen3-8b", version: "2026-11", sha256: "ab".repeat(32), adapterSha256: "cd".repeat(32), onPrem: true, default: true,
     fits: [{ questionId: "ahub.triage.v1", status: "fitted" as const, fittedAt: "2026-11-25T12:00:00Z", temperature: 1.578, minMargin: 0.485 },
       { questionId: "ahub.review.v1", status: "stale" as const, fittedAt: "2026-10-01T12:00:00Z", temperature: 1.2, minMargin: null }] },
   { name: "cloud", kind: "logits", model: "gpt-4.1-mini-2025-04-14", onPrem: false, default: false, fits: [] },

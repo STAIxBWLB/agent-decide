@@ -11,8 +11,10 @@ export interface ProviderConfig {
   model: string;
   /** Pinned model version; with model, kind and endpoint it keys a calibration fit. */
   version?: string;
-  /** sha256 of local weights, for the registry view. */
+  /** SHA-256 of local weights. */
   sha256?: string;
+  /** SHA-256 of the local adapter. */
+  adapterSha256?: string;
   keyFile?: string;
   onPrem: boolean;
   timeoutMs: number;
@@ -96,7 +98,7 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
   const where = `providers.${name}`;
   if (!NAME.test(name)) fail(where, "use 1-32 characters of a-z, 0-9, '_' or '-' for the provider name");
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail(where, "expected an object");
-  const allowed = ["kind", "endpoint", "model", "version", "sha256", "keyFile", "onPrem", "timeoutMs", "maxStateChars"];
+  const allowed = ["kind", "endpoint", "model", "version", "sha256", "adapterSha256", "keyFile", "onPrem", "timeoutMs", "maxStateChars"];
   const p = raw as Record<string, unknown>;
   const unknown = Object.keys(p).filter(k => !allowed.includes(k));
   if (unknown.length) fail(where, `remove ${unknownFields(unknown, allowed)}`);
@@ -106,6 +108,7 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
   if (p.version !== undefined && (!pinned(p.version) || p.version.length > 64 || /\s/.test(p.version)))
     fail(`${where}.version`, "give a pinned version of at most 64 characters without spaces; \"latest\" is not accepted");
   if (p.sha256 !== undefined && (typeof p.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.sha256))) fail(`${where}.sha256`, "give the 64 lowercase hex digits of the weights' sha256");
+  if (p.adapterSha256 !== undefined && (typeof p.adapterSha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.adapterSha256))) fail(`${where}.adapterSha256`, "give the 64 lowercase hex digits of the adapter's sha256");
   const connection = parseConnection(p, where);
   return {
     name,
@@ -114,6 +117,7 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
     model: p.model as string,
     ...(p.version === undefined ? {} : { version: p.version as string }),
     ...(p.sha256 === undefined ? {} : { sha256: p.sha256 as string }),
+    ...(p.adapterSha256 === undefined ? {} : { adapterSha256: p.adapterSha256 as string }),
     timeoutMs: integer(p.timeoutMs, DEFAULT_TIMEOUT_MS, 100, 120_000, `${where}.timeoutMs`),
     maxStateChars: integer(p.maxStateChars, DEFAULT_MAX_STATE_CHARS, 1, 200_000, `${where}.maxStateChars`),
   };

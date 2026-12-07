@@ -8,6 +8,14 @@ test("AC9: a pinned https provider parses with defaults and a trimmed endpoint",
   expect(parseProvider("kev", ok)).toEqual({ name: "kev", kind: "systemone", endpoint: "https://decider.example", model: "kev-4b-2026-10", onPrem: false, timeoutMs: 4000, maxStateChars: 8000 });
 });
 
+test("adapterSha256 accepts only 64 lowercase hex digits", () => {
+  const adapterSha256 = "a1".repeat(32);
+  expect(parseProvider("p", { ...ok, adapterSha256 }).adapterSha256).toBe(adapterSha256);
+  for (const invalid of ["A".repeat(64), "g".repeat(64), "a".repeat(63), 123, null]) {
+    expect(() => parseProvider("p", { ...ok, adapterSha256: invalid })).toThrow(/adapterSha256.*64 lowercase hex/);
+  }
+});
+
 test("AC9: moving aliases are refused", () => {
   for (const model of ["latest", "jev-latest", "", " "]) expect(() => parseProvider("p", { ...ok, model })).toThrow(UsageError);
 });

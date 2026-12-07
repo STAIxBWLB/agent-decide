@@ -1,18 +1,20 @@
  adec models  2 providers
 
 ▸ local (default)
-  model:    systemone qwen3-8b
-  version:  2026-11
-  sha256:   abababababab
-  place:    on-prem
+  model:          systemone qwen3-8b
+  version:        2026-11
+  sha256:         abababababab
+  adapterSha256:  cdcdcdcdcdcd
+  place:          on-prem
   ✓  ahub.triage.v1: fitted (temperature 1.578, min margin 0.485, 3d ago)
   ⚠  ahub.review.v1: stale (temperature 1.200, min margin -, 58d ago)
   A stale fit is not applied; refit it with adec calibrate --provider local
   --confirm.
 
 ▸ cloud
-  model:    logits gpt-4.1-mini-2025-04-14
-  version:  (unset)
-  sha256:   (unset)
-  place:    off-prem
+  model:          logits gpt-4.1-mini-2025-04-14
+  version:        (unset)
+  sha256:         (unset)
+  adapterSha256:  (unset)
+  place:          off-prem
   -  no calibration fit

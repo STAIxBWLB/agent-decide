@@ -7,9 +7,9 @@ import { decide, type DecideOptions } from "./decide.ts";
 import { brierScore, ece, parseRow, type EvalRow } from "./eval.ts";
 import { appendLine, readTextBounded } from "./io.ts";
 
-/** One temperature and margin threshold for (questionId, provider name, kind, model, version, endpoint). Spec #4. */
+/** One temperature and margin threshold for (questionId, provider name, kind, model, version, endpoint, weights hash, adapter hash). Specs #4 and #21. */
 export interface Fit {
-  v: 1; questionId: string; provider: string; kind: string; model: string; version?: string; endpointSha256: string;
+  v: 1; questionId: string; provider: string; kind: string; model: string; version?: string; sha256?: string; adapterSha256?: string; endpointSha256: string;
   method: "temperature"; temperature: number;
   /** null: no margin reached the target accuracy, so the question always abstains. */
   minMargin: number | null; targetAccuracy: number; fittedAt: string;
@@ -80,13 +80,20 @@ function metrics(question: Question, points: Point[], minMargin: number | null):
 
 /** The fit key without the questionId; every field must match for a fit to apply. */
 function keyOf(provider: ProviderConfig) {
-  return { provider: provider.name, kind: provider.kind, model: provider.model, ...(provider.version === undefined ? {} : { version: provider.version }), endpointSha256: sha(provider.endpoint) };
+  return {
+    provider: provider.name, kind: provider.kind, model: provider.model,
+    ...(provider.version === undefined ? {} : { version: provider.version }),
+    ...(provider.sha256 === undefined ? {} : { sha256: provider.sha256 }),
+    ...(provider.adapterSha256 === undefined ? {} : { adapterSha256: provider.adapterSha256 }),
+    endpointSha256: sha(provider.endpoint),
+  };
 }
 
 export function fitMatches(fit: Fit, questionId: string, provider: ProviderConfig): boolean {
   const key = keyOf(provider);
   return fit.questionId === questionId && fit.provider === key.provider && fit.kind === key.kind && fit.model === key.model
-    && fit.version === key.version && fit.endpointSha256 === key.endpointSha256;
+    && fit.version === key.version && fit.endpointSha256 === key.endpointSha256
+    && fit.sha256 === key.sha256 && fit.adapterSha256 === key.adapterSha256;
 }
 
 /** The newest matching fit (fits are in append order). */
@@ -99,14 +106,16 @@ const num = (v: unknown, min: number, max: number) => typeof v === "number" && N
 
 /** Validate one fit record (a fits.jsonl line or a library caller's object). */
 export function parseFit(raw: unknown): Fit {
+  const isSha256 = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
   const f = raw as Fit;
   // Closed objects: a record with fields adec does not write is foreign, never a live fit.
   const closed = (o: unknown, allowed: readonly string[]) => typeof o === "object" && o !== null && !Array.isArray(o) && Object.keys(o).every(k => allowed.includes(k));
   const split = (m: unknown) => { const s = m as SplitMetrics; return closed(m, ["n", "accuracy", "coverage", "selectiveAccuracy", "ece", "brier"]) && Number.isInteger(s.n) && num(s.accuracy, 0, 1) && num(s.coverage, 0, 1) && (s.selectiveAccuracy === null || num(s.selectiveAccuracy, 0, 1)) && num(s.ece, 0, 1) && num(s.brier, 0, 2); };
-  const ok = closed(raw, ["v", "questionId", "provider", "kind", "model", "version", "endpointSha256", "method", "temperature", "minMargin", "targetAccuracy", "fittedAt", "n", "setSha256", "metrics"])
+  const ok = closed(raw, ["v", "questionId", "provider", "kind", "model", "version", "sha256", "adapterSha256", "endpointSha256", "method", "temperature", "minMargin", "targetAccuracy", "fittedAt", "n", "setSha256", "metrics"])
     && closed(f.metrics, ["raw", "calibrated"]) && f.v === 1 && f.method === "temperature"
     && typeof f.questionId === "string" && typeof f.provider === "string" && typeof f.kind === "string" && typeof f.model === "string"
-    && (f.version === undefined || typeof f.version === "string") && typeof f.endpointSha256 === "string" && /^[0-9a-f]{64}$/.test(f.endpointSha256)
+    && (f.version === undefined || typeof f.version === "string") && isSha256(f.endpointSha256)
+    && (f.sha256 === undefined || isSha256(f.sha256)) && (f.adapterSha256 === undefined || isSha256(f.adapterSha256))
     && num(f.temperature, T_MIN, T_MAX) && (f.minMargin === null || num(f.minMargin, 0, 1)) && num(f.targetAccuracy, 0, 1) && typeof f.fittedAt === "string" && !Number.isNaN(Date.parse(f.fittedAt))
     && Number.isInteger(f.n) && f.n >= MIN_ANSWERED && typeof f.setSha256 === "string" && typeof f.metrics === "object" && f.metrics !== null && split(f.metrics.raw) && split(f.metrics.calibrated);
   if (!ok) throw new UsageError("calibration fit: not a fit record written by adec calibrate; refit with adec calibrate --confirm");
@@ -183,7 +192,7 @@ export async function calibrate(question: Question, rows: EvalRow[], provider: P
 }
 
 export interface ModelEntry {
-  name: string; kind: string; model: string; version?: string; sha256?: string; onPrem: boolean; default: boolean;
+  name: string; kind: string; model: string; version?: string; sha256?: string; adapterSha256?: string; onPrem: boolean; default: boolean;
   fits: { questionId: string; status: "fitted" | "stale"; fittedAt: string; temperature: number; minMargin: number | null }[];
 }
 
@@ -194,6 +203,7 @@ export function modelsReport(config: Config, fits: readonly Fit[]): ModelEntry[]
     for (const f of fits) if (f.provider === p.name) newest.set(f.questionId, f);
     return {
       name: p.name, kind: p.kind, model: p.model, ...(p.version === undefined ? {} : { version: p.version }), ...(p.sha256 === undefined ? {} : { sha256: p.sha256 }),
+      ...(p.adapterSha256 === undefined ? {} : { adapterSha256: p.adapterSha256 }),
       onPrem: p.onPrem, default: p.name === config.default,
       fits: [...newest.values()].sort((a, b) => a.questionId.localeCompare(b.questionId)).map(f => {
         // A newer stale fit can hide an older matching one; report the one that applies when there is one.

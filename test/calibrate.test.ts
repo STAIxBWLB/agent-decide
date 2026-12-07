@@ -98,6 +98,42 @@ test("AC6: a fit applies only when its full key matches; models shows stale othe
   } finally { fake.stop(); }
 });
 
+test("models reports adapter provenance and stales fits when either hash differs", async () => {
+  const { table, rows } = synthetic(200);
+  const fake = fakeServer(body => systemOneAnswer(table.get(body.state)!));
+  try {
+    const home = tempDir();
+    const sha256 = "a".repeat(64), adapterSha256 = "b".repeat(64);
+    const { name, ...configProvider } = provider(fake.url, { sha256, adapterSha256 });
+    const configFile = join(home, "config.json");
+    const out: string[] = [];
+    const io = { out: (s: string) => out.push(s), err: () => {}, env: { ADEC_HOME: home } };
+    const report = async (hashes: { sha256?: string | undefined; adapterSha256?: string | undefined }) => {
+      writeFileSync(configFile, JSON.stringify({ providers: { [name]: { ...configProvider, ...hashes } } }));
+      expect(await main(["models", "--json"], io)).toBe(EXIT.ok);
+      return JSON.parse(out.at(-1)!)[0];
+    };
+
+    const fit = await calibrate(question, rows, { name, ...configProvider }, noKey);
+    await appendFit(home, fit);
+    expect((await loadFits(home))[0]).toMatchObject({ sha256, adapterSha256 });
+    expect(await report({})).toMatchObject({ sha256, adapterSha256, fits: [{ status: "fitted" }] });
+    expect(await main(["models"], io)).toBe(EXIT.ok);
+    expect(out.at(-1)).toContain(adapterSha256.slice(0, 12));
+    expect(out.at(-1)).not.toContain(adapterSha256);
+
+    for (const changed of [{ sha256: "c".repeat(64) }, { adapterSha256: "c".repeat(64) }, { sha256: undefined }, { adapterSha256: undefined }]) {
+      expect((await report(changed)).fits[0].status).toBe("stale");
+    }
+
+    const { sha256: _weights, adapterSha256: _adapter, ...legacyFit } = fit;
+    writeFileSync(join(home, "calibration", "fits.jsonl"), JSON.stringify(legacyFit) + "\n");
+    expect((await report({ sha256: undefined, adapterSha256: undefined })).fits[0].status).toBe("fitted");
+    expect((await report({ sha256: undefined })).fits[0].status).toBe("stale");
+    expect((await report({ adapterSha256: undefined })).fits[0].status).toBe("stale");
+  } finally { fake.stop(); }
+});
+
 test("an explicit minMargin wins over the fit's threshold; a torn fits line is skipped", async () => {
   const { table, rows } = synthetic(200);
   const fake = fakeServer(body => systemOneAnswer(table.get(body.state)!));

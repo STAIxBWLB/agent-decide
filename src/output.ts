@@ -246,14 +246,14 @@ export function providersReport(list: readonly ProviderView[], policy: OutputPol
 }
 
 export interface ModelView {
-  name: string; kind: string; model: string; version?: string; sha256?: string; onPrem: boolean; default: boolean;
+  name: string; kind: string; model: string; version?: string; sha256?: string; adapterSha256?: string; onPrem: boolean; default: boolean;
   fits: readonly { questionId: string; status: "fitted" | "stale"; fittedAt: string; temperature: number; minMargin: number | null }[];
 }
 export function modelsReportText(list: readonly ModelView[], policy: OutputPolicy, now?: number): string {
   const r = report(policy).header("adec", "models", `${list.length} provider${list.length === 1 ? "" : "s"}`);
   for (const m of list) {
     r.section(`${m.name}${m.default ? " (default)" : ""}`).kv([
-      ["model", `${m.kind} ${m.model}`], ["version", m.version ?? ""], ["sha256", m.sha256 ? m.sha256.slice(0, 12) : ""], ["place", m.onPrem ? "on-prem" : "off-prem"],
+      ["model", `${m.kind} ${m.model}`], ["version", m.version ?? ""], ["sha256", m.sha256 ? m.sha256.slice(0, 12) : ""], ["adapterSha256", m.adapterSha256?.slice(0, 12) ?? ""], ["place", m.onPrem ? "on-prem" : "off-prem"],
     ]);
     if (!m.fits.length) r.bullet("absent", "no calibration fit");
     for (const f of m.fits) {

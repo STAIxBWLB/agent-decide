@@ -27,7 +27,7 @@ Requires Bun >= 1.4.4. From a checkout: `bun install --frozen-lockfile`, then ru
 - `onPrem: true` only for a decider on your own network. A request marked `--pii` to a provider that is not on-prem abstains with `off_prem`; nothing is sent and the key is not read.
 - `keyFile` holds only the key. It is sent as a bearer token and never printed, logged or written to the shadow log. Redirects are refused.
 - Plain `http` endpoints are accepted only for loopback or on-prem providers. Optional `timeoutMs` (default 4000) and `maxStateChars` (default 8000).
-- Optional `version` (pinned, no `latest`) and `sha256` (64 lowercase hex, for local weights). Provider name, kind, model, version and endpoint together key a calibration fit.
+- Optional `version` (pinned, no `latest`), `sha256` (local weights), and `adapterSha256` (local adapter). Both hashes use 64 lowercase hex digits. Provider name, kind, model, version, endpoint and both hashes together key a calibration fit.
 
 ## Questions
 
@@ -53,7 +53,7 @@ Every command takes `--color=auto|always|never` (default `auto`: `NO_COLOR`, `FO
 - `adec shadow export --format jsonl [--cursor <token>]`: export content-free decision, route and outcome rows, followed by a cursor trailer.
 - `adec shadow gate --gate <file> [--since <date>] [--json]`: measure read-only shadow evidence against configured thresholds.
 - `adec providers [--json]`: configured providers (never keys).
-- `adec models [--json]`: the registry view: providers with version and sha256, and per question the newest fit, `fitted` when it still applies or `stale` when the provider's model, version, kind or endpoint changed since.
+- `adec models [--json]`: the registry view: providers with version, `sha256` and `adapterSha256`, and per question the newest fit, `fitted` when it still applies or `stale` when the provider's model, version, kind, endpoint or either hash differs from the fit. Adding or removing either hash also makes a fit stale.
 - `adec calibrate (--question <file> | --policy <id>) --set <file> [--provider <name>] [--target-accuracy <x>] [--confirm] [--json]`: run the provider over a labelled set (same format as `eval`), fit a temperature and the smallest margin threshold whose answered rows reach the target accuracy (default 0.9). Rows split 70/30 by row hash: fit on 70%, report raw and calibrated accuracy, coverage, selective accuracy, ECE and Brier on 30%. At least 50 rows must get probabilities. Without `--confirm` it is a preview and writes nothing; with it the fit is appended to `$ADEC_HOME/calibration/fits.jsonl`; `ask` and MCP apply it from the next call, a running server after SIGHUP. A matching fit tempers the probabilities and margin, sets the threshold unless `--min-margin` is given (a fit with `minMargin: null` means no margin reached the target, so the question always abstains; a threshold of 1 still answers certain answers), and adds `calibration` to the decision. `eval` keeps reporting raw probabilities.
 - `adec route --request <file>|- [--json]`: choose a model alias and effort from a policy (below). Exit 0 with a pick (a fallback included), 3 with `no_candidate`. The CLI never pins.
 - `adec serve [--port <n>] [--host 127.0.0.1|::1] [--persist-pins] [--proxy] [--upstream <name>]`: the loopback server (below). SIGHUP reloads configuration, policies and fits; SIGINT or SIGTERM stops. `--persist-pins` keeps route pins across restarts.

@@ -76,8 +76,8 @@ export function createConsolePlugin(home?: string): AdecConsolePlugin {
             ece: f.metrics.calibrated.ece, brier: f.metrics.calibrated.brier, selectiveAccuracy: f.metrics.calibrated.selectiveAccuracy,
             coverage: f.metrics.calibrated.coverage, targetAccuracy: f.targetAccuracy,
           }));
-          // modelsReport carries no endpoint or key file; drop sha256 too, the panel does not need it.
-          return { ok: true, models: modelsReport(config, fits).map(({ sha256: _, ...m }) => m), metrics };
+          // The panel does not use model provenance hashes.
+          return { ok: true, models: modelsReport(config, fits).map(({ sha256: _, adapterSha256: _adapter, ...m }) => m), metrics };
         } catch (e) { return { ok: false, error: message(e), models: [], metrics: [] }; }
       }
 

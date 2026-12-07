@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-- Report adapter SHA-256 provenance in `adec models`. Calibration fits become stale when the configured weights or adapter hash differs from the recorded value, including older fits that lack a now-configured hash.
+- Report adapter SHA-256 provenance in `adec models`. Calibration fits become stale when the configured weights or adapter hash differs from the recorded value.
+  - On upgrade, providers that already set `sha256` lose their existing calibration because earlier fits contain no weights hash. Refit with `adec calibrate --confirm`. Until then, `adec ask`, MCP and `adec serve` run without calibration for those providers, so a question whose fit always abstained (`minMargin: null`) can answer again.
+  - On downgrade, an older adec sharing the same `ADEC_HOME` skips fit records with either hash and refuses `adapterSha256` in `config.json`. Remove that field before using the older adec and refit with that version.
 
 ## [0.3.1] - 2026-12-06
 

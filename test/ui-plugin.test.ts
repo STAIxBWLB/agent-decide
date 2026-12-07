@@ -17,11 +17,12 @@ const META = { identity: "access:person@example", node: "local", via: "console" 
 /** A synthetic ADEC_HOME: one provider, one fit, a decision, a route and an already labelled decision. */
 function home() {
   const dir = tempDir();
+  const provenance = { sha256: "ab".repeat(32), adapterSha256: "cd".repeat(32) };
   writeFileSync(join(dir, "key.txt"), KEY);
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ providers: { fake: { kind: "systemone", endpoint: "http://127.0.0.1:9", model: "fake-1.0", version: "2026-11", keyFile: join(dir, "key.txt"), onPrem: true } }, default: "fake" }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ providers: { fake: { kind: "systemone", endpoint: "http://127.0.0.1:9", model: "fake-1.0", version: "2026-11", ...provenance, keyFile: join(dir, "key.txt"), onPrem: true } }, default: "fake" }));
   mkdirSync(join(dir, "calibration"));
   const m = { n: 30, accuracy: 0.8, coverage: 0.7, selectiveAccuracy: 0.92, ece: 0.04, brier: 0.12 };
-  writeFileSync(join(dir, "calibration", "fits.jsonl"), JSON.stringify({ v: 1, questionId: "q.next", provider: "fake", kind: "systemone", model: "fake-1.0", version: "2026-11", endpointSha256: createHash("sha256").update("http://127.0.0.1:9").digest("hex"), method: "temperature", temperature: 1.2, minMargin: 0.3, targetAccuracy: 0.9, fittedAt: "2026-11-20T00:00:00.000Z", n: 100, setSha256: "1".repeat(64), metrics: { raw: m, calibrated: m } }) + "\n");
+  writeFileSync(join(dir, "calibration", "fits.jsonl"), JSON.stringify({ v: 1, questionId: "q.next", provider: "fake", kind: "systemone", model: "fake-1.0", version: "2026-11", ...provenance, endpointSha256: createHash("sha256").update("http://127.0.0.1:9").digest("hex"), method: "temperature", temperature: 1.2, minMargin: 0.3, targetAccuracy: 0.9, fittedAt: "2026-11-20T00:00:00.000Z", n: 100, setSha256: "1".repeat(64), metrics: { raw: m, calibrated: m } }) + "\n");
   mkdirSync(shadowDir(dir));
   const d = (id: string, at: string) => ({ v: 1, kind: "decision", id, at, questionId: "q.next", optionCount: 3, options: ["implement", "review", "plan"], choice: "implement", margin: 0.6, abstain: false, reason: "ok", provider: "fake", model: "fake-1.0", latencyMs: 5, stateSha256: "2".repeat(64) });
   const lines = [
@@ -46,6 +47,8 @@ test("AC1: Models and Shadow snapshots are content-free and fit the table bounds
   const models: any = await p.snapshot({ after: 0, panel: "models" });
   expect(models.ok).toBe(true);
   expect(models.models[0]).toMatchObject({ name: "fake", model: "fake-1.0", version: "2026-11", default: true, fits: [{ questionId: "q.next", status: "fitted" }] });
+  expect(models.models[0]).not.toHaveProperty("sha256");
+  expect(models.models[0]).not.toHaveProperty("adapterSha256");
   expect(models.metrics[0]).toMatchObject({ ece: 0.04, brier: 0.12, selectiveAccuracy: 0.92, targetAccuracy: 0.9 });
   const shadow: any = await p.snapshot({ after: 0, panel: "shadow" });
   expect(shadow.questions[0]).toMatchObject({ questionId: "q.next", decisions: 2, labelled: 1 });

@@ -6,7 +6,31 @@ A decision is a proposal. adec never executes, applies or enforces it, and it ne
 
 ## Install
 
-Requires Bun >= 1.4.4. From a checkout: `bun install --frozen-lockfile`, then run `bin/adec.js`.
+Choose one installation method. Both use [Bun](https://bun.sh) 1.4.4 or later.
+
+### Standalone install
+
+For a new shell, keep the directory printed by `bun pm bin -g` on `PATH`.
+
+```sh
+bun add -g @staix/agent-decide
+adec --help
+```
+
+### Install with asuite
+
+With [Agent Suite](https://github.com/STAIxBWLB/agent-suite#install) on macOS or Linux, preview the selection, then install and check which executable your shell finds.
+
+```sh
+asuite install adec --dry-run
+asuite install adec
+command -v adec
+adec --help
+```
+
+Keep `$HOME/.local/bin` on `PATH`. If another copy takes precedence, check its location before updating. Use `asuite update adec` for the Suite-managed copy.
+
+For development from a checkout, run `bun install --frozen-lockfile` and then `bun bin/adec.js --help`. Configure a provider separately before requesting decisions.
 
 ## Configuration
 

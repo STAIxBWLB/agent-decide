@@ -53,14 +53,17 @@ function variant(name: Name, cmd: string[], endpoint: string): Variant {
   put(join(cwd, "request.json"), routeRequest);
   return { name, cmd, root, cwd, env: { PATH: process.env.PATH ?? "", HOME: join(root, "home"), ADEC_HOME: home, AGENTHUB_HOME: join(root, "hub"), TMPDIR: STAGE } };
 }
-const routeRequest = { policyId: "p", evidence: "small fix", constraints: { contextTokens: 100 } };
+const STATE = "fix a bug", EVIDENCE = "small fix";
+const routeRequest = { policyId: "p", evidence: EVIDENCE, constraints: { contextTokens: 100 } };
 const gate = { questions: { [question.questionId]: { minLabelled: 1, maxAbstainRate: 1, maxP95LatencyMs: 60000 } } };
 
-/** Hide what differs between any two runs: sandbox path, dates, random ids, measured milliseconds. */
+/** Hide what differs between any two runs (sandbox path, dates, random ids, measured milliseconds) and the state text, which never goes to output. */
 function mask(text: string, v: Variant): string {
-  return text.replaceAll(v.root, "<root>").replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?/g, "<time>").replace(/\b[0-9a-f]{32}\b/g, "<id>")
+  return hideState(text).replaceAll(v.root, "<root>").replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?/g, "<time>").replace(/\b[0-9a-f]{32}\b/g, "<id>")
     .replace(/((?:latency|p50|p95|ms)\w*\\?"?:\s*)[\d.]+/gi, "$1<ms>").replace(/(latency \(ms\)\\*",\\*"value\\*":)[\d.]+/g, "$1<ms>").replace(/\b\d+(\.\d+)? ?ms\b/g, "<ms>");
 }
+
+const hideState = (text: string) => text.replaceAll(STATE, "<state>").replaceAll(EVIDENCE, "<evidence>");
 
 async function run(v: Variant, args: string[]): Promise<Ran> {
   const p = Bun.spawn([...v.cmd, ...args], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -80,7 +83,7 @@ class Mcp {
   private readonly lines: AsyncIterator<string>;
   private id = 0;
   constructor(cmd: string[], v: Variant) {
-    this.proc = Bun.spawn(cmd, { cwd: v.cwd, env: v.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    this.proc = Bun.spawn(cmd, { cwd: v.cwd, env: v.env, stdin: "pipe", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
     this.lines = lines(this.proc.stdout);
   }
   async call(method: string, params: unknown = {}): Promise<any> {
@@ -88,9 +91,16 @@ class Mcp {
     this.proc.stdin.flush();
     const next = await this.lines.next();
     if (next.done) throw new Error(`the server ended before it answered ${method}`);
-    return JSON.parse(next.value);
+    const reply = JSON.parse(next.value);
+    if (reply.error) throw new Error(`${method} returned error ${reply.error.code}`);
+    return reply;
   }
-  tool(name: string, args: unknown) { return this.call("tools/call", { name, arguments: args }); }
+  /** Two servers that fail alike would compare as equal, so a failed tool stops the run. */
+  async tool(name: string, args: unknown) {
+    const reply = await this.call("tools/call", { name, arguments: args });
+    if (reply.result.isError) throw new Error(`${name} returned a tool error`);
+    return reply;
+  }
   async start(): Promise<any> {
     await this.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "aot-measure", version: "0" } });
     this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
@@ -110,7 +120,7 @@ async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string
 
 const TOOL_CALLS: [string, (id: string) => unknown][] = [
   ["adec_models", () => ({})],
-  ["adec_ask", () => ({ question, state: "fix a bug" })],
+  ["adec_ask", () => ({ question, state: STATE })],
   ["adec_route", () => ({ request: routeRequest })],
   ["adec_shadow_label", id => ({ id, label: "implement" })],
   ["adec_shadow_report", () => ({})],
@@ -152,10 +162,12 @@ pid = os.fork()
 if pid == 0:
     for fd in (0, 1, 2): os.dup2(null, fd)
     os.execvp(sys.argv[1], sys.argv[1:])
-print(os.wait4(pid, 0)[2].ru_maxrss)`;
+_, status, usage = os.wait4(pid, 0)
+if status: sys.exit(f"wait status {status}")
+print(usage.ru_maxrss)`;
 function peakMb(v: Variant, cmd: string[]): number {
   const out = Bun.spawnSync(["python3", "-I", "-c", PEAK, ...cmd], { cwd: v.cwd, env: v.env });
-  if (out.exitCode !== 0) throw new Error(`python3 failed: ${out.stderr}`);
+  if (out.exitCode !== 0) throw new Error(`peak RSS sample failed: ${out.stderr}`);
   return Number(out.stdout.toString()) / (process.platform === "darwin" ? 2 ** 20 : 2 ** 10);
 }
 
@@ -195,10 +207,12 @@ try {
   log("equivalence");
   const checked: Record<string, number | null> = {};
   for (const args of [["--help"], ["models"], ["models", "--json"], ["providers", "--json"], ["manifest", "--json"], ["nope"],
-    ["ask", "--question", "question.json", "--state", "fix a bug", "--json"], ["route", "--request", "request.json", "--json"], ["shadow", "report", "--json"]]) {
+    ["ask", "--question", "question.json", "--state", STATE, "--json"], ["route", "--request", "request.json", "--json"], ["shadow", "report", "--json"]]) {
     const [a, b] = [await run(jit, args), await run(compiled, args)];
-    checked[args.join(" ")] = a.exit;
-    same(args.join(" "), a, b);
+    const call = hideState(args.join(" "));
+    if (a.exit !== (call === "nope" ? 2 : 0)) throw new Error(`${call} exited ${a.exit}`);
+    checked[call] = a.exit;
+    same(call, a, b);
   }
 
   log(`time ${RUNS} runs after ${WARMUP}`);
@@ -235,9 +249,8 @@ try {
     const entry = JSON.parse(readFileSync(join(v.root, "home", ".claude.json"), "utf8")).mcpServers.adec as { command: string; args: string[] };
     out.entry = JSON.parse(mask(JSON.stringify(entry), v).replaceAll(STAGE, "<stage>").replaceAll(REPO, "<repo>").replaceAll(process.execPath, "<bun>"));
     const server = new Mcp([entry.command, ...entry.args], v);
-    try { out["registered entry"] = `tools/list returned ${(await server.start()).result.tools.length} tools`; }
-    catch (e) { out["registered entry"] = `${(e as Error).message}; exit ${await server.proc.exited}; stderr: ${mask(await new Response(server.proc.stderr).text(), v).trim()}`; }
-    await server.stop();
+    const said = await server.start().then(r => `tools/list returned ${r.result.tools.length} tools`, (e: Error) => e.message);
+    out["registered entry"] = `${said}; exit ${await server.stop()}; stderr: ${mask(await new Response(server.proc.stderr).text(), v).trim()}`;
     probes[v.name] = out;
   }
 

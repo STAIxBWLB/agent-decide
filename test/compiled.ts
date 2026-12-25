@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json";
+import { compileArgs } from "../scripts/compile-args.ts";
 
 // #72: the real executable, not a simulation. `bun run test:compiled` runs this file; its name keeps it out of `bun test`, because
 // npm publishing waits for `bun run check` and must not wait for a native compile. The full comparison is `scripts/aot-measure.ts --check`.
@@ -13,13 +14,13 @@ const exe = join(ROOT, "adec");
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 beforeAll(() => {
-  const made = Bun.spawnSync([process.execPath, "build", "--compile", "--aot", "bin/adec.js", "--outfile", exe], { cwd: REPO });
+  const made = Bun.spawnSync([process.execPath, ...compileArgs(exe)], { cwd: REPO });
   if (made.exitCode !== 0) throw new Error(`compile failed\n${made.stderr}`);
 }, 60_000);
 
 function sandbox() {
   const base = mkdtempSync(join(ROOT, "s-"));
-  const env = { HOME: join(base, "home"), AGENTHUB_HOME: join(base, "hub"), ADEC_HOME: join(base, "adec") };
+  const env: Record<"HOME" | "AGENTHUB_HOME" | "ADEC_HOME", string> = { HOME: join(base, "home"), AGENTHUB_HOME: join(base, "hub"), ADEC_HOME: join(base, "adec") };
   for (const d of Object.values(env)) mkdirSync(d, { recursive: true });
   const run = (cmd: string[], ...args: string[]) => {
     const p = Bun.spawnSync([...cmd, ...args], { cwd: base, env });
@@ -29,12 +30,21 @@ function sandbox() {
     const r = run(cmd, "setup", ...args, "--json");
     return { code: r.code, item: JSON.parse(r.out).items[0] };
   };
-  return { env, run, setup, claude: join(env.HOME, ".claude.json"), manifest: join(env.AGENTHUB_HOME, "console", "plugins", "adec.json"), receipts: join(env.ADEC_HOME, "setup") };
+  return { base, env, run, setup, claude: join(env.HOME, ".claude.json"), manifest: join(env.AGENTHUB_HOME, "console", "plugins", "adec.json"), receipts: join(env.ADEC_HOME, "setup") };
 }
 const entry = (file: string) => JSON.parse(readFileSync(file, "utf8")).mcpServers.adec;
 
 test("AC4: the compiled --version is the package version", () => {
   expect(sandbox().run([exe], "--version")).toEqual({ code: 0, out: `${pkg.version}\n`, err: "" });
+});
+
+test("AC1: ADEC_HOME from the working directory's .env reaches the executable as it reaches the npm launcher", () => {
+  const s = sandbox(), { ADEC_HOME, ...env } = s.env;
+  writeFileSync(join(s.base, ".env"), `ADEC_HOME=${ADEC_HOME}\n`);
+  const change = (cmd: string[], mode: string) => JSON.parse(Bun.spawnSync([...cmd, "setup", "claude", mode, "--json"], { cwd: s.base, env }).stdout.toString()).items[0].change;
+  expect(change(jit, "--apply")).toBe("add");
+  expect(existsSync(s.receipts)).toBe(true);
+  expect(change([exe], "--undo")).toBe("removed"); // "unchanged" (no receipt) when .env is ignored
 });
 
 test("AC2: a compiled apply registers the executable itself, and undo restores the prior bytes", () => {

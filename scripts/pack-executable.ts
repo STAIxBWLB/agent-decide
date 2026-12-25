@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json";
+import { compileArgs } from "./compile-args.ts";
 
 const TARGETS: Record<string, string> = { "darwin arm64": "aarch64-apple-darwin", "linux x64": "x86_64-unknown-linux-gnu" };
 const target = TARGETS[`${process.platform} ${process.arch}`];
@@ -28,7 +29,7 @@ function expectEqual(what: string, got: string, want: string): void {
 try {
   mkdirSync(out, { recursive: true });
   mkdirSync(join(work, "unpacked"));
-  sh([process.execPath, "build", "--compile", "--aot", "bin/adec.js", "--outfile", join(work, "adec")], join(import.meta.dir, ".."));
+  sh([process.execPath, ...compileArgs(join(work, "adec"))], join(import.meta.dir, ".."));
   sh(["tar", "-czf", archive, "adec"]);
   const digest = new Bun.CryptoHasher("sha256").update(readFileSync(archive)).digest("hex");
   writeFileSync(join(out, `${name}.sha256`), `${digest}  ${name}.tar.gz\n`);

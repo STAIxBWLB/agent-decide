@@ -9,6 +9,7 @@ import { cpus, loadavg, release, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { fakeServer, question, systemOneAnswer } from "../test/fakes.ts";
+import { compileArgs } from "./compile-args.ts";
 
 const { values } = parseArgs({ options: { runs: { type: "string" }, warmup: { type: "string" }, check: { type: "boolean", default: false } } });
 if (values.check && (values.runs ?? values.warmup) !== undefined) throw new Error("--check runs alone, without --runs or --warmup");
@@ -31,7 +32,7 @@ function build(): { exe: string; bytes: number; log: string } {
   const installed = Bun.spawnSync([process.execPath, "install", "--frozen-lockfile"], { cwd: tree });
   if (installed.exitCode !== 0) throw new Error(`install failed\n${installed.stderr}`);
   const out = join(tree, "adec");
-  const made = Bun.spawnSync([process.execPath, "build", "--compile", "--aot", "bin/adec.js", "--outfile", out], { cwd: tree });
+  const made = Bun.spawnSync([process.execPath, ...compileArgs(out)], { cwd: tree });
   const text = `${made.stdout}${made.stderr}`.replaceAll(tree, "<build>").trim();
   if (made.exitCode !== 0) throw new Error(`compile failed (exit ${made.exitCode})\n${text}`);
   mkdirSync(join(STAGE, "moved"));
@@ -221,6 +222,19 @@ try {
 
   log("equivalence");
   const checked: Record<string, number | null> = {};
+  // ADEC_HOME only in the working directory's .env: exit 0 means the configuration was found there.
+  const dotenv = (v: Variant): Variant => {
+    const { ADEC_HOME, ...env } = v.env, cwd = join(v.root, "dotenv");
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, ".env"), `ADEC_HOME=${ADEC_HOME}\n`);
+    return { ...v, cwd, env };
+  };
+  {
+    const [a, b] = [await run(dotenv(jit), ["models", "--json"]), await run(dotenv(compiled), ["models", "--json"])];
+    if (a.exit !== 0) throw new Error(`models with ADEC_HOME in .env exited ${a.exit}: ${a.stderr}`);
+    checked["ADEC_HOME in .env: models --json"] = a.exit;
+    same("ADEC_HOME in .env: models --json", a, b);
+  }
   // Unconfigured first: the same calls with a home that has no config.json.
   const bare = (v: Variant): Variant => ({ ...v, env: { ...v.env, ADEC_HOME: join(v.root, "bare") } });
   for (const [args, exit] of [[["--version"], 0], [["--help"], 0], [["models"], 2], [["providers", "--json"], 2], [["manifest", "--json"], 0], [["ask", "--question", "question.json", "--state", STATE], 2]] as const) {

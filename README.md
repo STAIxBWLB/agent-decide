@@ -32,7 +32,7 @@ Keep `$HOME/.local/bin` on `PATH`. If another copy takes precedence, check its l
 
 ### Compiled executables
 
-[GitHub Releases](https://github.com/STAIxBWLB/agent-decide/releases) after 0.4.0 carry `adec-v<version>-<target>.tar.gz` and its checksum file `adec-v<version>-<target>.sha256` for macOS arm64 (`aarch64-apple-darwin`) and Linux x64 with glibc (`x86_64-unknown-linux-gnu`). Each archive holds one executable named `adec`, which needs no Bun. The npm package stays the way to install on every other platform.
+[GitHub Releases](https://github.com/STAIxBWLB/agent-decide/releases) after 0.4.0 carry `adec-v<version>-<target>.tar.gz` and its checksum file `adec-v<version>-<target>.sha256` for macOS arm64 (`aarch64-apple-darwin`) and Linux x64 with glibc (`x86_64-unknown-linux-gnu`). Each archive holds one executable named `adec`, which needs no Bun. Like the npm command, it reads `.env` from the working directory. The npm package stays the way to install on every other platform.
 
 The compiled executable refuses `adec setup console`, because agent-console imports the plugin from disk. Run it from the npm package, or let asuite register the plugin. `adec setup console --undo` works in both.
 

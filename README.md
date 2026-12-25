@@ -6,7 +6,7 @@ A decision is a proposal. adec never executes, applies or enforces it, and it ne
 
 ## Install
 
-Choose one installation method. Both use [Bun](https://bun.sh) 1.5.0 or later.
+Choose one installation method. The npm package and asuite use [Bun](https://bun.sh) 1.5.0 or later; the [compiled executables](#compiled-executables) need no Bun.
 
 ### Standalone install
 
@@ -33,6 +33,8 @@ Keep `$HOME/.local/bin` on `PATH`. If another copy takes precedence, check its l
 ### Compiled executables
 
 [GitHub Releases](https://github.com/STAIxBWLB/agent-decide/releases) after 0.4.0 carry `adec-v<version>-<target>.tar.gz` and its checksum file `adec-v<version>-<target>.sha256` for macOS arm64 (`aarch64-apple-darwin`) and Linux x64 with glibc (`x86_64-unknown-linux-gnu`). Each archive holds one executable named `adec`, which needs no Bun. Like the npm command, it reads `.env` from the working directory. The npm package stays the way to install on every other platform.
+
+asuite installs the npm package until its catalog opts in to these executables. After that, a release without the asset (HTTP 404) or an unsupported platform keeps the npm entry, which runs on Bun, and a checksum mismatch fails the installation.
 
 The compiled executable refuses `adec setup console`, because agent-console imports the plugin from disk. Run it from the npm package, or let asuite register the plugin. `adec setup console --undo` works in both.
 

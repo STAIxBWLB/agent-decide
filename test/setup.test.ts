@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { applyEntry, planEntry, resolveHostPaths } from "@staix/agent-hosts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, EXIT, type Io } from "../src/cli.ts";
 import { UsageError } from "../src/contract.ts";
@@ -148,6 +148,24 @@ test("AC2: --apply writes receipted entries for each host; --undo restores the p
   for (const i of JSON.parse(undone.out).items) expect(["restored", "removed"]).toContain(i.change);
   // Undo without receipts is a no-op.
   expect(JSON.parse((await cli(env, ["setup", "claude", "--undo", "--json"])).out).items[0]).toMatchObject({ change: "unchanged", code: "no-receipt" });
+});
+
+test("the apply footer offers undo only for the targets that apply changed", async () => {
+  const { env } = sandbox();
+  const root = join(env.HOME, "ws");
+  mkdirSync(root);
+  const footer = async (...args: string[]) => (await cli(env, ["setup", ...args, "--apply"])).out.replace(/\s+/g, " ");
+  expect(await footer("claude")).toContain("undo with adec setup claude --undo.");
+  expect(await footer("claude")).not.toContain("--undo"); // unchanged: undo would remove the registration above
+  mkdirSync(join(env.HOME, ".jcode"));
+  writeFileSync(join(env.HOME, ".jcode", "mcp.json"), "{not json");
+  const mixed = await footer("all", "--root", root); // claude unchanged, jcode refused, the rest added
+  expect(mixed).toContain("undo with adec setup codex --undo, adec setup kimi --undo");
+  expect(mixed).toContain("adec setup agy --undo --root <dir>.");
+  for (const target of ["all", "claude", "jcode"]) expect(mixed).not.toContain(`adec setup ${target} --undo`);
+  await cli(env, ["setup", "all", "--undo", "--root", root]);
+  rmSync(join(env.HOME, ".jcode", "mcp.json"));
+  expect(await footer("all", "--root", root)).toContain("undo with adec setup all --undo --root <dir>.");
 });
 
 test("AC2: console writes the plugin manifest with the module sha256; undo removes it or restores the prior one", async () => {

@@ -151,8 +151,8 @@ async function session(v: Variant) {
   const mcp = new Mcp([...v.cmd, "mcp"], v);
   const list = await mcp.start();
   const startMs = performance.now() - started;
-  await Bun.sleep(300);
-  const idleRssMb = residentMb(mcp.proc.pid);
+  if (!values.check) await Bun.sleep(300);
+  const idleRssMb = values.check ? 0 : residentMb(mcp.proc.pid); // --check needs neither ps nor /proc
   const calls: Record<string, { ms: number; result: string }> = {};
   let id = "";
   for (const [name, args] of TOOL_CALLS) {
@@ -307,18 +307,47 @@ try {
   }
   // A receipt is named by the hash of the config path, and each variant has its own root.
   const files = (v: Variant) => Object.keys(tree(v.root, v)).map(f => f.replace(/entry-[0-9a-f]{64}/, "entry-<sha256>"));
+  const registered: Record<string, string> = {}, refused: string[] = [];
+  const HOST_FILES = { claude: ".claude.json", codex: ".codex/config.toml" }, HOST_NAMES = ["claude", "codex"] as const;
+  /** Check the entry `setup <host> --apply` wrote by value and by starting it (it names its own program, so it is not compared), and return the rest of the host file. */
+  const registration = async (v: Variant, host: keyof typeof HOST_FILES, label: string): Promise<string> => {
+    const text = readFileSync(join(v.env.HOME!, HOST_FILES[host]), "utf8");
+    const config = (host === "claude" ? JSON.parse(text) : Bun.TOML.parse(text)) as any;
+    const entry = (host === "claude" ? config.mcpServers : config.mcp_servers).adec as { command: string; args: string[]; env: Record<string, string> };
+    const want = v.name === "compiled" ? { command: built.exe, args: ["mcp"] } : { command: process.execPath, args: [join(REPO, "bin", "adec.js"), "mcp"] };
+    same(`${label} (entry, ${v.name})`, { ...want, env: { ADEC_HOME: v.env.ADEC_HOME } }, { command: entry.command, args: entry.args, env: entry.env });
+    const server = new Mcp([entry.command, ...entry.args], v);
+    const tools = (await server.start()).result.tools.length;
+    await server.stop();
+    registered[`${label} (${v.name})`] = `starts, lists ${tools} tools, exits 0`;
+    entry.command = "<command>"; entry.args = ["<args>"];
+    return mask(JSON.stringify(config), v);
+  };
   // Unconfigured first: the same calls with a home that has no config.json, and a user home of its own.
   const bareDir = (v: Variant) => join(v.root, "bare");
   const bare = (v: Variant): Variant => ({ ...v, env: { ...v.env, HOME: join(bareDir(v), "home"), ADEC_HOME: join(bareDir(v), "adec") } });
   for (const v of both) mkdirSync(join(bareDir(v), "home", ".codex"), { recursive: true });
-  for (const [args, exit] of [[["--version"], 0], [["--help"], 0], [["models"], 2], [["providers", "--json"], 2], [["manifest", "--json"], 0], [["ask", "--question", "question.json", "--state", STATE], 2], [["route", "--request", "request.json", "--json"], 2],
-    ...["claude", "codex"].flatMap(host => [[], ["--apply"], ["--undo"]].map(flags => [["setup", host, ...flags, "--json"], 0] as const))] as const) {
+  for (const [args, exit] of [[["--version"], 0], [["--help"], 0], [["models"], 2], [["providers", "--json"], 2], [["manifest", "--json"], 0], [["ask", "--question", "question.json", "--state", STATE], 2], [["route", "--request", "request.json", "--json"], 2]] as const) {
     const [a, b] = [await run(bare(jit), [...args]), await run(bare(compiled), [...args])];
     const call = `unconfigured ${hideState(args.join(" "))}`;
     if (a.exit !== exit) throw new Error(`${call} exited ${a.exit}: ${a.stdout}${a.stderr}`);
     checked[call] = a.exit;
     same(call, a, b);
-    if (call.includes("--apply")) same(`${call} (files)`, files(jit), files(compiled));
+  }
+  // No host file exists here, so --apply creates each one and --undo returns to the state before it.
+  for (const host of HOST_NAMES) {
+    const before = both.map(v => tree(bareDir(v), v));
+    for (const flags of [[], ["--apply"], ["--undo"]]) {
+      const args = ["setup", host, ...flags, "--json"], call = `unconfigured ${args.join(" ")}`;
+      const [a, b] = [await run(bare(jit), args), await run(bare(compiled), args)];
+      if (a.exit !== 0) throw new Error(`${call} exited ${a.exit}: ${a.stdout}${a.stderr}`);
+      checked[call] = a.exit;
+      same(call, a, b);
+      if (flags[0] === "--apply") {
+        same(`${call} (files)`, files(jit), files(compiled));
+        same(`${call} (apart from the command)`, { file: await registration(bare(jit), host, call) }, { file: await registration(bare(compiled), host, call) });
+      } else for (const [i, v] of both.entries()) same(`${call} (files, ${v.name})`, before[i]!, tree(bareDir(v), v));
+    }
   }
   same("unconfigured mcp", await unconfiguredSession(bare(jit)), await unconfiguredSession(bare(compiled)));
   same("unconfigured (files left)", files(jit), files(compiled));
@@ -333,10 +362,10 @@ try {
     same(call, a, b);
   }
 
-  log(`time ${RUNS} runs after ${WARMUP}`);
+  log(values.check ? "mcp" : `time ${RUNS} runs after ${WARMUP}`);
   type Samples = Record<Name, { wall: number[]; cpu: number[]; peak: number[] }>;
   const cli: Record<string, Samples> = {};
-  for (const args of [["--help"], ["models"]]) {
+  for (const args of values.check ? [] : [["--help"], ["models"]]) {
     const op = args.join(" "), expected = await run(jit, args);
     const cells: Samples = cli[op] = { jit: { wall: [], cpu: [], peak: [] }, compiled: { wall: [], cpu: [], peak: [] } };
     for (let i = -WARMUP; i < RUNS; i++) for (const v of i % 2 ? both : [compiled, jit]) {
@@ -367,41 +396,25 @@ try {
   same("files written", written.jit, written.compiled);
 
   log("setup");
-  // Registrations name the program that made them, so the entries are checked by value and by starting them, not compared.
-  const registered: Record<string, unknown> = {}, refused: string[] = [];
   const pairOf = async (args: string[]) => {
     const [a, b] = [await run(jit, args), await run(compiled, args)];
     if (a.exit !== 0) throw new Error(`${args.join(" ")} exited ${a.exit}`);
     return [a, b] as const;
   };
-  const hostFiles = { claude: ".claude.json", codex: ".codex/config.toml" };
   for (const v of both) {
     mkdirSync(join(v.root, "home", ".codex"));
-    writeFileSync(join(v.root, "home", hostFiles.claude), JSON.stringify({ theme: "dark", mcpServers: { other: { command: "x" } } }));
-    writeFileSync(join(v.root, "home", hostFiles.codex), 'model = "m"\n\n[mcp_servers.other]\ncommand = "x"\n');
+    writeFileSync(join(v.root, "home", HOST_FILES.claude), JSON.stringify({ theme: "dark", mcpServers: { other: { command: "x" } } }));
+    writeFileSync(join(v.root, "home", HOST_FILES.codex), 'model = "m"\n\n[mcp_servers.other]\ncommand = "x"\n');
   }
   const beforeHosts = [tree(jit.root, jit), tree(compiled.root, compiled)] as const;
-  for (const host of ["claude", "codex"]) for (const flags of [[], ["--apply"]]) same(["setup", host, ...flags].join(" "), ...await pairOf(["setup", host, ...flags, "--json"]));
-  const rest: Record<string, unknown>[] = []; // what the registration wrote beside the command and its arguments
-  for (const v of both) {
-    const read = (file: string) => readFileSync(join(v.root, "home", file), "utf8");
-    const written = { claude: JSON.parse(read(hostFiles.claude)), codex: Bun.TOML.parse(read(hostFiles.codex)) as any };
-    const entries = { claude: written.claude.mcpServers.adec, codex: written.codex.mcp_servers.adec } as Record<string, { command: string; args: string[]; env: Record<string, string> }>;
-    for (const [host, entry] of Object.entries(entries)) {
-      const want = v === compiled ? { command: built.exe, args: ["mcp"] } : { command: process.execPath, args: [join(REPO, "bin", "adec.js"), "mcp"] };
-      same(`setup ${host} --apply (entry, ${v.name})`, { ...want, home: v.env.ADEC_HOME }, { command: entry.command, args: entry.args, home: entry.env.ADEC_HOME });
-      const server = new Mcp([entry.command, ...entry.args], v);
-      const tools = (await server.start()).result.tools.length;
-      await server.stop();
-      registered[`${v.name} ${host}`] = `starts, lists ${tools} tools, exits 0`;
-      entry.command = "<command>"; entry.args = ["<args>"];
-    }
-    rest.push({ claude: mask(JSON.stringify(written.claude), v), codex: mask(JSON.stringify(written.codex), v) });
+  for (const host of HOST_NAMES) for (const flags of [[], ["--apply"]]) same(["setup", host, ...flags].join(" "), ...await pairOf(["setup", host, ...flags, "--json"]));
+  for (const host of HOST_NAMES) {
+    const label = `setup ${host} --apply`;
+    same(`${label} (apart from the command)`, { file: await registration(jit, host, label) }, { file: await registration(compiled, host, label) });
   }
-  same("host files apart from the command", rest[0]!, rest[1]!);
   same("files written by setup", files(jit), files(compiled));
   // Undo reads the receipts back: every file returns to its bytes from before the registration.
-  for (const host of ["claude", "codex"]) same(`setup ${host} --undo`, ...await pairOf(["setup", host, "--undo", "--json"]));
+  for (const host of HOST_NAMES) same(`setup ${host} --undo`, ...await pairOf(["setup", host, "--undo", "--json"]));
   for (const [i, v] of both.entries()) same(`files after setup --undo (${v.name})`, beforeHosts[i]!, tree(v.root, v));
   // The compiled build refuses to register the console plugin and writes nothing, but undoes a JIT registration.
   const beforeConsole = tree(compiled.root, compiled);
@@ -422,19 +435,22 @@ try {
   const source = { platform: `${process.platform} ${process.arch}`, bun: { version: Bun.version, revision: Bun.revision }, commit, sourceSha256: sourceSha256() };
   if (differences.length) process.exitCode = 1;
 
-  const summary = (name: Name) => ({
-    ...Object.fromEntries(Object.entries(cli).map(([op, c]) => [op, { wallMs: stats(c[name].wall), cpuMs: stats(c[name].cpu), peakRssMb: stats(c[name].peak) }])),
-    mcp: { startMs: stats(mcp[name].map(s => s.startMs)), idleRssMb: stats(mcp[name].map(s => s.idleRssMb)), calls: Object.fromEntries(TOOL_CALLS.map(([t]) => [t, stats(mcp[name].map(s => s.calls[t]!.ms))])) },
-  });
-  const timings = { jit: summary("jit"), compiled: summary("compiled") } as Record<Name, any>;
-  const lower = (pick: (t: any) => number) => round((1 - pick(timings.compiled) / pick(timings.jit)) * 100);
-  console.log(JSON.stringify(values.check ? { ...source, equivalence } : {
-    ...source, kernel: release(), cpus: cpus().length,
-    runs: RUNS, warmup: WARMUP, load: { ...load, after: loadavg().map(round) }, peakRssFloorMb: stats(Array.from({ length: 5 }, () => peak(jit, ["true"]).mb)),
-    executable: { bytes: built.bytes, log: built.log }, timings,
-    p50WallLowerPercent: { help: lower(t => t["--help"].wallMs.p50), models: lower(t => t.models.wallMs.p50), mcpStart: lower(t => t.mcp.startMs.p50) },
-    equivalence,
-  }, null, 2));
+  if (values.check) console.log(JSON.stringify({ ...source, equivalence }, null, 2));
+  else {
+    const summary = (name: Name) => ({
+      ...Object.fromEntries(Object.entries(cli).map(([op, c]) => [op, { wallMs: stats(c[name].wall), cpuMs: stats(c[name].cpu), peakRssMb: stats(c[name].peak) }])),
+      mcp: { startMs: stats(mcp[name].map(s => s.startMs)), idleRssMb: stats(mcp[name].map(s => s.idleRssMb)), calls: Object.fromEntries(TOOL_CALLS.map(([t]) => [t, stats(mcp[name].map(s => s.calls[t]!.ms))])) },
+    });
+    const timings = { jit: summary("jit"), compiled: summary("compiled") } as Record<Name, any>;
+    const lower = (pick: (t: any) => number) => round((1 - pick(timings.compiled) / pick(timings.jit)) * 100);
+    console.log(JSON.stringify({
+      ...source, kernel: release(), cpus: cpus().length,
+      runs: RUNS, warmup: WARMUP, load: { ...load, after: loadavg().map(round) }, peakRssFloorMb: stats(Array.from({ length: 5 }, () => peak(jit, ["true"]).mb)),
+      executable: { bytes: built.bytes, log: built.log }, timings,
+      p50WallLowerPercent: { help: lower(t => t["--help"].wallMs.p50), models: lower(t => t.models.wallMs.p50), mcpStart: lower(t => t.mcp.startMs.p50) },
+      equivalence,
+    }, null, 2));
+  }
 } finally {
   fake.stop();
   rmSync(STAGE, { recursive: true, force: true });

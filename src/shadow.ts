@@ -122,11 +122,12 @@ export async function recordOutcome(dir: string, id: string, label: string, at =
 
 /** When the provider last answered and last failed. Rows that called no provider count as neither. */
 export interface ProviderHealth { lastAnsweredAt: string | null; lastFailure: { at: string; reason: string; httpCause?: HttpCause } | null }
-const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const PROVIDER_FAILURES = ["timeout", "http", "malformed", "outside_options"];
 function trackHealth(health: ProviderHealth, row: DecisionRecord | RouteRecord): void {
   // The log is a local file: only a time and a cause that adec writes reach the reports.
-  if (typeof row.at !== "string" || !ISO_TIME.test(row.at) || Number.isNaN(Date.parse(row.at))) return;
+  // The round trip also refuses a date that does not exist, such as November 31.
+  const at = new Date(row.at);
+  if (Number.isNaN(at.getTime()) || at.toISOString() !== row.at) return;
   if (PROVIDER_FAILURES.includes(row.reason)) {
     if (health.lastFailure === null || row.at >= health.lastFailure.at)
       health.lastFailure = { at: row.at, reason: row.reason, ...(row.reason === "http" && isHttpCause(row.httpCause) ? { httpCause: row.httpCause } : {}) };

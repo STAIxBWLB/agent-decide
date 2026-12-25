@@ -10,7 +10,8 @@
                                                                    5 failed
 
 ▸ Provider failures (2)
-  ✓  ahub.triage.v1: answered 3h ago, after the last failure, http (status_503)
-     8d ago
-  ⚠  chat: last call failed, http (no_response) 2h ago; last answered 2d ago
+  ✓  question ahub.triage.v1: answered 3h ago, after the last failure, http
+     (status_503) 8d ago
+  ⚠  policy chat: last call failed, http (no_response) 2h ago; last answered 2d
+     ago
     →  adec providers --check

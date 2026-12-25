@@ -341,7 +341,7 @@ export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolic
     .table(["policy", "proposals", "abstentions", "labelled", "limit hits", "no hit"],
       s.placements.map(p => [p.policyId, String(p.placements), String(p.abstentions), String(p.labelled), String(p.limitHits), String(p.noLimitHits)]),
       4, { columnCaps: [20, null, null, null, null, null], clip: true });
-  const failures = [...s.questions.map(q => ({ name: q.questionId, ...q })), ...s.policies.map(p => ({ name: p.policyId, ...p }))].filter(x => x.lastFailure !== null);
+  const failures = [...s.questions.map(q => ({ name: `question ${q.questionId}`, ...q })), ...s.policies.map(p => ({ name: `policy ${p.policyId}`, ...p }))].filter(x => x.lastFailure !== null);
   if (failures.length) {
     r.section("Provider failures", String(failures.length));
     let failing = false;

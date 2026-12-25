@@ -112,6 +112,10 @@ test("#81: the report keeps the newest answer and failure, and ignores rows that
   // Only what adec writes reaches the reports: a foreign cause, a cause on another reason and a foreign time are dropped.
   appendFileSync(join(dir, "2026-12.jsonl"), row(8, "2026-12-11T00:00:00.000Z", "http", { httpCause: { text: "x" } }));
   expect((await shadowReport(dir))[0]!.lastFailure).toEqual({ at: "2026-12-11T00:00:00.000Z", reason: "http" });
-  appendFileSync(join(dir, "2026-12.jsonl"), row(9, "2026-12-12T00:00:00.000Z", "timeout", { httpCause: "status_500" }) + row(10, "zzz", "http"));
+  appendFileSync(join(dir, "2026-12.jsonl"), row(9, "2026-12-12T00:00:00.000Z", "timeout", { httpCause: "status_500" }) + row(10, "zzz", "http")
+    + row(11, "2026-12-32T00:00:00.000Z", "http") + row(12, "2027-02-30T00:00:00.000Z", "http"));
   expect((await shadowReport(dir))[0]!.lastFailure).toEqual({ at: "2026-12-12T00:00:00.000Z", reason: "timeout" });
+  // A 2xx status is never the cause of a failure.
+  appendFileSync(join(dir, "2026-12.jsonl"), row(13, "2026-12-13T00:00:00.000Z", "http", { httpCause: "status_200" }));
+  expect((await shadowReport(dir))[0]!.lastFailure).toEqual({ at: "2026-12-13T00:00:00.000Z", reason: "http" });
 });

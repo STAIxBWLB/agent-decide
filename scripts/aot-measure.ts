@@ -1,0 +1,283 @@
+/**
+ * Compare a compiled bin/adec.js with the JIT run of the same commit (#71): build outside the package, move the
+ * executable away from its (deleted) build tree, then check equivalence, probe the source assumptions and time both.
+ * Usage: bun scripts/aot-measure.ts [--runs <n>] [--warmup <n>]   (JSON on stdout, progress on stderr)
+ */
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpus, loadavg, release, tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { parseArgs } from "node:util";
+import { fakeServer, question, systemOneAnswer } from "../test/fakes.ts";
+
+const { values } = parseArgs({ options: { runs: { type: "string", default: "20" }, warmup: { type: "string", default: "3" } } });
+const RUNS = Number(values.runs), WARMUP = Number(values.warmup);
+if (!Number.isInteger(RUNS) || RUNS < 1 || !Number.isInteger(WARMUP) || WARMUP < 0) throw new Error("--runs: at least 1; --warmup: at least 0");
+
+const REPO = realpathSync(join(import.meta.dir, ".."));
+const STAGE = realpathSync(mkdtempSync(join(tmpdir(), "adec-aot-")));
+const log = (text: string) => console.error(`aot-measure: ${text}`);
+
+type Name = "jit" | "compiled";
+interface Variant { name: Name; cmd: string[]; root: string; cwd: string; env: Record<string, string> }
+interface Ran { exit: number | null; stdout: string; stderr: string }
+
+function build(): { exe: string; bytes: number; log: string } {
+  const tree = join(STAGE, "build");
+  mkdirSync(tree);
+  for (const part of ["src", "bin", "package.json", "bun.lock", "tsconfig.json"]) cpSync(join(REPO, part), join(tree, part), { recursive: true });
+  // A real install, not a link to the checkout's: a link outside the tree changes the module paths in the executable.
+  const installed = Bun.spawnSync([process.execPath, "install", "--frozen-lockfile"], { cwd: tree });
+  if (installed.exitCode !== 0) throw new Error(`install failed\n${installed.stderr}`);
+  const out = join(tree, "adec");
+  const made = Bun.spawnSync([process.execPath, "build", "--compile", "--aot", "bin/adec.js", "--outfile", out], { cwd: tree });
+  const text = `${made.stdout}${made.stderr}`.replaceAll(tree, "<build>").trim();
+  if (made.exitCode !== 0) throw new Error(`compile failed (exit ${made.exitCode})\n${text}`);
+  mkdirSync(join(STAGE, "moved"));
+  const exe = join(STAGE, "moved", "adec");
+  renameSync(out, exe);
+  rmSync(tree, { recursive: true });
+  return { exe, bytes: statSync(exe).size, log: text };
+}
+
+/** A sandbox per variant: no path reaches the real home or a host's configuration. */
+function variant(name: Name, cmd: string[], endpoint: string): Variant {
+  const root = join(STAGE, name), home = join(root, "adec"), cwd = join(root, "cwd");
+  for (const dir of [join(root, "home"), join(home, "policies"), cwd]) mkdirSync(dir, { recursive: true });
+  const put = (file: string, value: unknown) => writeFileSync(file, JSON.stringify(value));
+  put(join(home, "config.json"), { providers: { fake: { kind: "systemone", endpoint, model: "fake-1.0", onPrem: true } } });
+  put(join(home, "policies", "p.json"), {
+    policyId: "p", provider: "fake", instructions: "Pick.", contextLimit: 20000, minMargin: 0,
+    candidates: [{ alias: "fast", efforts: ["low"], onPrem: true }, { alias: "big", efforts: ["high"], onPrem: true }], default: { alias: "fast", effort: "low" },
+  });
+  put(join(cwd, "question.json"), question);
+  put(join(cwd, "request.json"), routeRequest);
+  return { name, cmd, root, cwd, env: { PATH: process.env.PATH ?? "", HOME: join(root, "home"), ADEC_HOME: home, AGENTHUB_HOME: join(root, "hub"), TMPDIR: STAGE } };
+}
+const STATE = "fix a bug", EVIDENCE = "small fix";
+const routeRequest = { policyId: "p", evidence: EVIDENCE, constraints: { contextTokens: 100 } };
+const gate = { questions: { [question.questionId]: { minLabelled: 1, maxAbstainRate: 1, maxP95LatencyMs: 60000 } } };
+
+/** Hide what differs between any two runs (sandbox path, dates, random ids, measured milliseconds) and the state text, which never goes to output. */
+function mask(text: string, v: Variant): string {
+  return hideState(text).replaceAll(v.root, "<root>").replace(/\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?/g, "<time>").replace(/\b[0-9a-f]{32}\b/g, "<id>")
+    .replace(/((?:latency|p50|p95|ms)\w*\\?"?:\s*)[\d.]+/gi, "$1<ms>").replace(/(latency \(ms\)\\*",\\*"value\\*":)[\d.]+/g, "$1<ms>").replace(/\b\d+(\.\d+)? ?ms\b/g, "<ms>");
+}
+
+const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+const hideState = (text: string) => text.replaceAll(STATE, "<state>").replaceAll(EVIDENCE, "<evidence>");
+
+async function run(v: Variant, args: string[]): Promise<Ran> {
+  const p = Bun.spawn([...v.cmd, ...args], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, exit] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  return { exit, stdout: mask(stdout, v), stderr: mask(stderr, v) };
+}
+
+/** A SHA-256 per file under `dir` (contents hold instructions and option descriptions, which never go to output), except Bun's own transpiler cache (`@t@`), which only a JIT run writes and which is not adec output. */
+function tree(dir: string, v: Variant): Record<string, string> {
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => join(e.parentPath, e.name)).filter(f => !f.includes("/@t@/"));
+  return Object.fromEntries(files.map(f => [mask(relative(v.root, f), v), sha256(mask(readFileSync(f, "utf8"), v))] as const).sort(([a], [b]) => a < b ? -1 : 1));
+}
+
+/** A provider failure is a normal abstention or fallback, alike in both variants, so `ask` and `route` must return the fake's own pick. */
+function decided(call: string, text: string): void {
+  const pick = call.includes("ask") ? /"choice":\s*"implement"/ : /"alias":\s*"fast"/; // masked text is not JSON
+  if (!/"abstain":\s*false/.test(text) || !pick.test(text)) throw new Error(`${call} did not return the fake provider's pick`);
+}
+
+/** A minimal stdio MCP client; `cmd` is the full command so a registered entry can be tried as written. */
+class Mcp {
+  readonly proc;
+  private readonly lines: AsyncIterator<string>;
+  private id = 0;
+  constructor(cmd: string[], v: Variant) {
+    this.proc = Bun.spawn(cmd, { cwd: v.cwd, env: v.env, stdin: "pipe", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+    this.lines = lines(this.proc.stdout);
+  }
+  async call(method: string, params: unknown = {}): Promise<any> {
+    this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++this.id, method, params })}\n`);
+    this.proc.stdin.flush();
+    const next = await this.lines.next();
+    if (next.done) throw new Error(`the server ended before it answered ${method}`);
+    const reply = JSON.parse(next.value);
+    if (reply.error) throw new Error(`${method} returned error ${reply.error.code}`);
+    return reply;
+  }
+  /** Two servers that fail alike would compare as equal, so a failed tool stops the run. */
+  async tool(name: string, args: unknown) {
+    const reply = await this.call("tools/call", { name, arguments: args });
+    if (reply.result.isError) throw new Error(`${name} returned a tool error`);
+    if (name === "adec_ask" || name === "adec_route") decided(name, reply.result.content[0].text);
+    return reply;
+  }
+  async start(): Promise<any> {
+    await this.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "aot-measure", version: "0" } });
+    this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    return this.call("tools/list");
+  }
+  async stop(): Promise<number> { this.proc.stdin.end(); return this.proc.exited; }
+}
+async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let rest = "";
+  for await (const chunk of stream) {
+    const parts = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+    rest = parts.pop()!;
+    yield* parts.filter(Boolean);
+  }
+}
+
+const TOOL_CALLS: [string, (id: string) => unknown][] = [
+  ["adec_models", () => ({})],
+  ["adec_ask", () => ({ question, state: STATE })],
+  ["adec_route", () => ({ request: routeRequest })],
+  ["adec_shadow_label", id => ({ id, label: "implement" })],
+  ["adec_shadow_report", () => ({})],
+  ["adec_shadow_gate", () => ({ gate })],
+];
+
+/** One MCP session: start, idle RSS, then every tool once. */
+async function session(v: Variant) {
+  const started = performance.now();
+  const mcp = new Mcp([...v.cmd, "mcp"], v);
+  const list = await mcp.start();
+  const startMs = performance.now() - started;
+  await Bun.sleep(300);
+  const idleRssMb = residentMb(mcp.proc.pid);
+  const calls: Record<string, { ms: number; result: string }> = {};
+  let id = "";
+  for (const [name, args] of TOOL_CALLS) {
+    const from = performance.now();
+    const reply = await mcp.tool(name, args(id));
+    calls[name] = { ms: performance.now() - from, result: mask(JSON.stringify(reply), v) };
+    if (name === "adec_ask") id = /\b[0-9a-f]{32}\b/.exec(JSON.stringify(reply))?.[0] ?? "";
+  }
+  return { startMs, idleRssMb, calls, list: mask(JSON.stringify(list), v), exit: await mcp.stop() };
+}
+
+function residentMb(pid: number): number {
+  const kb = process.platform === "linux" ? /VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] : Bun.spawnSync(["ps", "-o", "rss=", "-p", String(pid)]).stdout.toString().trim();
+  if (!kb) throw new Error(`no resident size for pid ${pid}`);
+  return Number(kb) / 1024;
+}
+
+/**
+ * Peak RSS through a small fork-and-exec parent: on Linux ru_maxrss survives exec, so a child started by this script
+ * would report this script's size. The value for `true` is the floor. ru_maxrss is bytes on macOS and KiB on Linux.
+ */
+const PEAK = `import os, sys
+os.environ.pop("LC_CTYPE", None) # Python sets it under the C locale, and adec would then print Unicode markers
+pid = os.fork()
+if pid == 0: os.execvp(sys.argv[2], sys.argv[2:])
+_, status, usage = os.wait4(pid, 0)
+with open(sys.argv[1], "w") as f: f.write(str(usage.ru_maxrss))
+sys.exit(os.waitstatus_to_exitcode(status))`;
+function peak(v: Variant, cmd: string[]): { mb: number; ran: Ran } {
+  const file = join(STAGE, "peak");
+  const out = Bun.spawnSync(["python3", "-I", "-c", PEAK, file, ...cmd], { cwd: v.cwd, env: v.env });
+  return { mb: Number(readFileSync(file, "utf8")) / (process.platform === "darwin" ? 2 ** 20 : 2 ** 10), ran: ran(out, v) };
+}
+const ran = (r: { exitCode: number | null; stdout: Buffer; stderr: Buffer }, v: Variant): Ran => ({ exit: r.exitCode, stdout: mask(r.stdout.toString(), v), stderr: mask(r.stderr.toString(), v) });
+
+/** One hash over the measured source, so runs from a checkout and from a mirror without git can be matched. */
+function sourceSha256(): string {
+  const files = ["src", "bin"].flatMap(d => readdirSync(join(REPO, d), { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => relative(REPO, join(e.parentPath, e.name))));
+  const hash = new Bun.CryptoHasher("sha256");
+  for (const f of [...files, "package.json", "bun.lock", "tsconfig.json"].sort()) hash.update(`${f}\0`).update(readFileSync(join(REPO, f))).update("\0");
+  return hash.digest("hex");
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;
+function stats(samples: number[]) {
+  const s = [...samples].sort((a, b) => a - b);
+  const at = (q: number) => round(s[Math.ceil(q * s.length) - 1]!); // nearest rank
+  return { n: s.length, p50: at(0.5), p95: at(0.95), min: round(s[0]!), max: round(s.at(-1)!) };
+}
+
+const differences: { call: string; field: string; jit: string; compiled: string }[] = [];
+function same(call: string, a: object, b: object): void {
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+  for (const field of new Set([...Object.keys(x), ...Object.keys(y)]))
+    if (JSON.stringify(x[field]) !== JSON.stringify(y[field])) differences.push({ call, field, jit: String(x[field]).slice(0, 400), compiled: String(y[field]).slice(0, 400) });
+}
+
+// One fake for both questions: the route question's options are p1 and p2.
+const fake = fakeServer(body => systemOneAnswer(JSON.stringify(body).includes('"p1"') ? { p1: 0.7, p2: 0.3 } : { implement: 0.7, review: 0.2, plan: 0.1 }));
+
+try {
+  const load = { before: loadavg().map(round) };
+  log("compile");
+  const built = build();
+  const jit = variant("jit", [process.execPath, "--smol", join(REPO, "bin", "adec.js")], fake.url);
+  const compiled = variant("compiled", [built.exe], fake.url);
+  const both = [jit, compiled] as const;
+
+  log("equivalence");
+  const checked: Record<string, number | null> = {};
+  for (const args of [["--help"], ["models"], ["models", "--json"], ["providers", "--json"], ["manifest", "--json"], ["nope"],
+    ["ask", "--question", "question.json", "--state", STATE, "--json"], ["route", "--request", "request.json", "--json"], ["shadow", "report", "--json"]]) {
+    const [a, b] = [await run(jit, args), await run(compiled, args)];
+    const call = hideState(args.join(" "));
+    if (a.exit !== (call === "nope" ? 2 : 0)) throw new Error(`${call} exited ${a.exit}`);
+    if (args[0] === "ask" || args[0] === "route") decided(args[0], a.stdout);
+    checked[call] = a.exit;
+    same(call, a, b);
+  }
+
+  log(`time ${RUNS} runs after ${WARMUP}`);
+  type Samples = Record<Name, { wall: number[]; cpu: number[]; peak: number[] }>;
+  const cli: Record<string, Samples> = {};
+  for (const args of [["--help"], ["models"]]) {
+    const op = args.join(" "), expected = await run(jit, args);
+    const cells: Samples = cli[op] = { jit: { wall: [], cpu: [], peak: [] }, compiled: { wall: [], cpu: [], peak: [] } };
+    for (let i = -WARMUP; i < RUNS; i++) for (const v of i % 2 ? both : [compiled, jit]) {
+      const from = performance.now();
+      const r = Bun.spawnSync([...v.cmd, ...args], { cwd: v.cwd, env: v.env });
+      const wall = performance.now() - from, memory = peak(v, [...v.cmd, ...args]);
+      same(`${op} (timed, ${v.name})`, expected, ran(r, v));
+      same(`${op} (peak RSS, ${v.name})`, expected, memory.ran);
+      if (i < 0) continue;
+      cells[v.name].wall.push(wall); cells[v.name].cpu.push(Number(r.resourceUsage.cpuTime.total) / 1000); cells[v.name].peak.push(memory.mb);
+    }
+  }
+  const mcp: Record<Name, Awaited<ReturnType<typeof session>>[]> = { jit: [], compiled: [] };
+  for (let i = -WARMUP; i < RUNS; i++) {
+    const pair = {} as Record<Name, Awaited<ReturnType<typeof session>>>;
+    for (const v of i % 2 ? both : [compiled, jit]) pair[v.name] = await session(v);
+    same("mcp", { list: pair.jit.list, exit: pair.jit.exit }, { list: pair.compiled.list, exit: pair.compiled.exit });
+    for (const [name] of TOOL_CALLS) same(`mcp ${name}`, { result: pair.jit.calls[name]!.result }, { result: pair.compiled.calls[name]!.result });
+    if (i >= 0) for (const v of both) mcp[v.name].push(pair[v.name]);
+  }
+  const written = { jit: tree(jit.root, jit), compiled: tree(compiled.root, compiled) };
+  same("files written", written.jit, written.compiled);
+
+  log("source assumptions");
+  const probes: Record<string, unknown> = {};
+  for (const v of both) {
+    const out: Record<string, unknown> = {};
+    for (const args of [["setup", "claude", "--json"], ["setup", "claude", "--apply", "--json"], ["setup", "console", "--json"], ["setup", "console", "--apply", "--json"], ["setup", "console", "--undo", "--json"]]) out[args.join(" ")] = await run(v, args);
+    const entry = JSON.parse(readFileSync(join(v.root, "home", ".claude.json"), "utf8")).mcpServers.adec as { command: string; args: string[] };
+    out.entry = JSON.parse(mask(JSON.stringify(entry), v).replaceAll(STAGE, "<stage>").replaceAll(REPO, "<repo>").replaceAll(process.execPath, "<bun>"));
+    const server = new Mcp([entry.command, ...entry.args], v);
+    const said = await server.start().then(r => `tools/list returned ${r.result.tools.length} tools`, (e: Error) => e.message);
+    out["registered entry"] = `${said}; exit ${await server.stop()}; stderr: ${mask(await new Response(server.proc.stderr).text(), v).trim()}`;
+    probes[v.name] = out;
+  }
+
+  const summary = (name: Name) => ({
+    ...Object.fromEntries(Object.entries(cli).map(([op, c]) => [op, { wallMs: stats(c[name].wall), cpuMs: stats(c[name].cpu), peakRssMb: stats(c[name].peak) }])),
+    mcp: { startMs: stats(mcp[name].map(s => s.startMs)), idleRssMb: stats(mcp[name].map(s => s.idleRssMb)), calls: Object.fromEntries(TOOL_CALLS.map(([t]) => [t, stats(mcp[name].map(s => s.calls[t]!.ms))])) },
+  });
+  const timings = { jit: summary("jit"), compiled: summary("compiled") } as Record<Name, any>;
+  const lower = (pick: (t: any) => number) => round((1 - pick(timings.compiled) / pick(timings.jit)) * 100);
+  const commit = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: REPO }).stdout.toString().trim() || null;
+  console.log(JSON.stringify({
+    platform: `${process.platform} ${process.arch}`, kernel: release(), cpus: cpus().length, bun: { version: Bun.version, revision: Bun.revision }, commit, sourceSha256: sourceSha256(),
+    runs: RUNS, warmup: WARMUP, load: { ...load, after: loadavg().map(round) }, peakRssFloorMb: stats(Array.from({ length: 5 }, () => peak(jit, ["true"]).mb)),
+    executable: { bytes: built.bytes, log: built.log }, timings,
+    p50WallLowerPercent: { help: lower(t => t["--help"].wallMs.p50), models: lower(t => t.models.wallMs.p50), mcpStart: lower(t => t.mcp.startMs.p50) },
+    equivalence: { exits: checked, filesWritten: Object.keys(written.compiled), differences }, probes,
+  }, null, 2));
+} finally {
+  fake.stop();
+  rmSync(STAGE, { recursive: true, force: true });
+}

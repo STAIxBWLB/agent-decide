@@ -72,7 +72,7 @@ test("AC3: no label among the top tokens is malformed", async () => {
     expect(d.error).toContain("set prefill to true");
     const on = await decide({ question, state: "s" }, provider(fake.url, { kind: "logits", prefill: true }), noKey);
     expect(on).toMatchObject({ abstain: true, reason: "malformed" });
-    expect(on.error).toContain("does not continue a started answer");
+    expect(on.error).toMatch(/chat template continues the last message, then run adec providers --check/);
   } finally { fake.stop(); }
 });
 

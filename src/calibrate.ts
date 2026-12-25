@@ -116,7 +116,7 @@ export function parseFit(raw: unknown): Fit {
     && closed(f.metrics, ["raw", "calibrated"]) && f.v === 1 && f.method === "temperature"
     && typeof f.questionId === "string" && typeof f.provider === "string" && typeof f.kind === "string" && typeof f.model === "string"
     && (f.version === undefined || typeof f.version === "string") && isSha256(f.endpointSha256)
-    && (f.sha256 === undefined || isSha256(f.sha256)) && (f.adapterSha256 === undefined || isSha256(f.adapterSha256)) && (f.prefill === undefined || f.prefill === true)
+    && (f.sha256 === undefined || isSha256(f.sha256)) && (f.adapterSha256 === undefined || isSha256(f.adapterSha256)) && (f.prefill === undefined || (f.prefill === true && f.kind === "logits"))
     && num(f.temperature, T_MIN, T_MAX) && (f.minMargin === null || num(f.minMargin, 0, 1)) && num(f.targetAccuracy, 0, 1) && typeof f.fittedAt === "string" && !Number.isNaN(Date.parse(f.fittedAt))
     && Number.isInteger(f.n) && f.n >= MIN_ANSWERED && typeof f.setSha256 === "string" && typeof f.metrics === "object" && f.metrics !== null && split(f.metrics.raw) && split(f.metrics.calibrated);
   if (!ok) throw new UsageError("calibration fit: not a fit record written by adec calibrate; refit with adec calibrate --confirm");

@@ -6,8 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { loadFits, modelsReport, type Fit } from "../calibrate.ts";
-import { adecHome, loadConfig } from "../config.ts";
+import { findFit, loadFits, modelsReport, type Fit } from "../calibrate.ts";
+import { adecHome, loadConfig, type Config } from "../config.ts";
 import { OUTCOME_WORDS, UsageError } from "../contract.ts";
 import { loadGateFile, shadowGate } from "../gate.ts";
 import { readRecords, recordOutcome, ROUTE_OUTCOME_WORDS, routeReport, shadowDir, shadowReport } from "../shadow.ts";
@@ -46,11 +46,15 @@ function labelChoices(r: { kind: string; options?: string[]; choice?: string | n
   return [...(r.choice ? [r.choice] : []), ...OUTCOME_WORDS];
 }
 
-/** The newest fit per (provider, questionId), for the metric bars. */
-function newestFits(fits: readonly Fit[]): Fit[] {
+/** Per (provider, questionId), the fit the Models rows show: the newest that applies, or else the newest (#83). */
+function shownFits(config: Config, fits: readonly Fit[]): Fit[] {
   const by = new Map<string, Fit>();
   for (const f of fits) by.set(`${f.provider}\0${f.questionId}`, f);
-  return [...by.values()];
+  const providers = Object.values(config.providers);
+  return [...by.values()].map(f => {
+    const provider = providers.find(p => p.name === f.provider);
+    return (provider && findFit(fits, f.questionId, provider)) ?? f;
+  });
 }
 
 /** Build the plugin over an ADEC_HOME (default: ADEC_HOME or ~/.adec, never the console's family home). */
@@ -71,7 +75,7 @@ export function createConsolePlugin(home?: string): AdecConsolePlugin {
       async function models() {
         try {
           const [config, fits] = await Promise.all([loadConfig(dir), loadFits(dir)]);
-          const metrics = newestFits(fits).map(f => ({
+          const metrics = shownFits(config, fits).map(f => ({
             provider: f.provider, questionId: f.questionId, fittedAt: f.fittedAt, n: f.n, minMargin: f.minMargin,
             ece: f.metrics.calibrated.ece, brier: f.metrics.calibrated.brier, selectiveAccuracy: f.metrics.calibrated.selectiveAccuracy,
             coverage: f.metrics.calibrated.coverage, targetAccuracy: f.targetAccuracy,

@@ -52,7 +52,7 @@ export async function askLogits(provider: ProviderConfig, key: string | undefine
     mass[id]! += p;
     total += p;
   }
-  if (total <= 0) throw new ProviderError("malformed", provider.name, `no option label among the first token's candidates; ${provider.prefill ? "the server or model does not continue a started answer" : "for a model that reasons before it answers, set prefill to true"}`);
+  if (total <= 0) throw new ProviderError("malformed", provider.name, `no option label among the first token's candidates; ${provider.prefill ? "check that the server supports continue_final_message and that the chat template continues the last message, then run adec providers --check" : "for a model that reasons before it answers, set prefill to true"}`);
   const probabilities: Record<string, number> = {};
   for (const id of Object.keys(mass)) probabilities[id] = mass[id]! / total;
   return { probabilities, labelMass: Math.min(1, total) };

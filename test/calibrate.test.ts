@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendFit, calibrate, findFit, fitThreshold, loadFits, modelsReport, temper } from "../src/calibrate.ts";
+import { appendFit, calibrate, findFit, fitsFile, fitThreshold, loadFits, modelsReport, temper } from "../src/calibrate.ts";
 import { EXIT, main } from "../src/cli.ts";
 import { parseConfig } from "../src/config.ts";
 import { UsageError } from "../src/contract.ts";
@@ -153,6 +153,11 @@ test("#83: a fit applies only to a provider with the same prefill setting", asyn
     expect(findFit(fits, question.questionId, prefilled)).toEqual(b);
     expect(findFit([a], question.questionId, prefilled)).toBeUndefined();
     expect(findFit([b], question.questionId, plain)).toBeUndefined();
+    // Only a logits fit can carry the setting; calibrate never writes any other.
+    const foreign = { ...b, kind: "systemone" };
+    writeFileSync(fitsFile(home), JSON.stringify(foreign) + "\n");
+    expect(await loadFits(home)).toEqual([]);
+    await expect(decide({ question, state: "s" }, plain, { shadowDir: null, fits: [foreign], ...noKey })).rejects.toThrow(/not a fit record/);
   } finally { fake.stop(); }
 });
 

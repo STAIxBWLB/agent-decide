@@ -16,7 +16,7 @@ export interface ProviderConfig {
   /** SHA-256 of the local adapter. */
   adapterSha256?: string;
   /** logits only: start the answer with "Answer:" so a model that reasons first gives the label as its first token. */
-  prefill?: true;
+  prefill?: boolean;
   keyFile?: string;
   onPrem: boolean;
   timeoutMs: number;
@@ -112,7 +112,7 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
   if (p.sha256 !== undefined && (typeof p.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.sha256))) fail(`${where}.sha256`, "give the 64 lowercase hex digits of the weights' sha256");
   if (p.adapterSha256 !== undefined && (typeof p.adapterSha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.adapterSha256))) fail(`${where}.adapterSha256`, "give the 64 lowercase hex digits of the adapter's sha256");
   if (p.prefill !== undefined && typeof p.prefill !== "boolean") fail(`${where}.prefill`, "give true or false");
-  if (p.prefill && p.kind !== "logits") fail(`${where}.prefill`, 'only a "logits" provider takes it; remove it');
+  if (p.prefill !== undefined && p.kind !== "logits") fail(`${where}.prefill`, 'only a "logits" provider takes it; remove it');
   const connection = parseConnection(p, where);
   return {
     name,

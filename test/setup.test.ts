@@ -103,6 +103,23 @@ test.each(["suite-managed", "relative-override", "invalid-receipt"])(
   },
 );
 
+test("OpenCode gets a local server entry with one command array, also over an entry in the old form", async () => {
+  const { env } = sandbox(), { ADEC_HOME, ...bare } = env;
+  const file = join(env.HOME, ".config", "opencode", "opencode.json"), bin = realpathSync(join(import.meta.dir, "..", "bin", "adec.js"));
+  const prior = JSON.stringify({ username: "fixture", mcp: { other: { type: "local", command: ["x"], enabled: true }, adec: { command: process.execPath, args: [bin, "mcp"] } } });
+  mkdirSync(join(file, ".."), { recursive: true });
+  const local = { type: "local", command: [process.execPath, bin, "mcp"], enabled: true };
+  for (const [e, want] of [[env, { ...local, environment: { ADEC_HOME } }], [bare, local]] as const) {
+    writeFileSync(file, prior);
+    const setup = async (flag: string) => JSON.parse((await cli(e, ["setup", "opencode", flag, "--json"])).out).items[0].change;
+    expect(await setup("--apply")).toBe("replace");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...JSON.parse(prior), mcp: { ...JSON.parse(prior).mcp, adec: want } });
+    expect(await setup("--apply")).toBe("unchanged");
+    await setup("--undo");
+    expect(readFileSync(file, "utf8")).toBe(prior);
+  }
+});
+
 test("Kimi setup reads KIMI_CODE_HOME literally", async () => {
   const { base, env } = sandbox();
   const custom = join(base, "custom-kimi");

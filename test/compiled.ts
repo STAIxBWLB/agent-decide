@@ -57,6 +57,13 @@ test("AC2: a compiled apply registers the executable itself, and undo restores t
   expect(readFileSync(s.claude, "utf8")).toBe(prior);
 });
 
+test("#77: a compiled apply gives OpenCode one command array", () => {
+  const s = sandbox();
+  expect(s.setup([exe], "opencode", "--apply")).toMatchObject({ code: 0, item: { change: "add" } });
+  expect(JSON.parse(readFileSync(join(s.env.HOME, ".config", "opencode", "opencode.json"), "utf8")).mcp.adec)
+    .toEqual({ type: "local", command: [exe, "mcp"], enabled: true, environment: { ADEC_HOME: s.env.ADEC_HOME } });
+});
+
 test("AC2: JIT apply, compiled apply, compiled undo returns to the state before adec setup", () => {
   const s = sandbox(), prior = JSON.stringify({ mcpServers: { other: { command: "x" } } }) + "\n";
   writeFileSync(s.claude, prior);

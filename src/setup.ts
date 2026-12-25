@@ -66,8 +66,11 @@ const BIN = join(SRC, "..", "bin", "adec.js");
 const compiledBuild = () => import.meta.dir.startsWith("/$bunfs/");
 
 /** The host entry: this executable, or this Bun with this package's bootstrap, runs `mcp`; ADEC_HOME is passed when it is set. */
-function mcpEntry(env: Record<string, string | undefined>): Record<string, unknown> {
-  return { command: process.execPath, args: compiledBuild() ? ["mcp"] : [BIN, "mcp"], ...(env.ADEC_HOME ? { env: { ADEC_HOME: env.ADEC_HOME } } : {}) };
+function mcpEntry(host: HostId, env: Record<string, string | undefined>): Record<string, unknown> {
+  const command = process.execPath, args = compiledBuild() ? ["mcp"] : [BIN, "mcp"], vars = env.ADEC_HOME ? { ADEC_HOME: env.ADEC_HOME } : undefined;
+  // OpenCode ignores an entry in the form the other hosts read (#77).
+  if (host === "opencode") return { type: "local", command: [command, ...args], enabled: true, ...(vars ? { environment: vars } : {}) };
+  return { command, args, ...(vars ? { env: vars } : {}) };
 }
 
 function hostItem(host: HostId, mode: SetupMode, home: string, env: Record<string, string | undefined>, receiptDir: string, root: string | undefined): SetupItem {
@@ -81,7 +84,7 @@ function hostItem(host: HostId, mode: SetupMode, home: string, env: Record<strin
       const r = undoEntry({ host, paths, name: ENTRY_NAME, receiptDir });
       return { target: host, change: r.change, file: r.file, ...(r.code ? { code: r.code } : {}) };
     }
-    const plan = planEntry({ host, paths, name: ENTRY_NAME, entry: mcpEntry(env) });
+    const plan = planEntry({ host, paths, name: ENTRY_NAME, entry: mcpEntry(host, env) });
     if (plan.change === "refused") return { target: host, change: "refused", code: plan.code, reason: plan.reason, ...(plan.file ? { file: plan.file } : {}) };
     if (mode === "preview") return { target: host, change: plan.change, file: plan.file };
     mkdirSync(receiptDir, { recursive: true, mode: 0o700 });

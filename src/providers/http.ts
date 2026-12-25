@@ -4,9 +4,12 @@ import { readBodyBounded } from "../io.ts";
 
 export const RESPONSE_BYTES = 1024 * 1024;
 
+/** Where an "http" failure happened: no response at all, a non-2xx status, or a body that broke while reading. */
+export type HttpCause = "no_response" | "body_failed" | `status_${number}`;
+
 /** A provider failure; the message names the provider, the cause class and the HTTP status only (never the key or bodies). */
 export class ProviderError extends Error {
-  constructor(public reason: Exclude<Reason, "ok" | "low_margin" | "off_prem" | "state_too_long">, provider: string, detail: string) {
+  constructor(public reason: Exclude<Reason, "ok" | "low_margin" | "off_prem" | "state_too_long">, provider: string, detail: string, public httpCause?: HttpCause) {
     super(`provider ${provider}: ${detail}`);
   }
 }
@@ -21,11 +24,11 @@ export async function postJson(provider: ProviderConfig, path: string, body: unk
   } catch (error) {
     if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"))
       throw new ProviderError("timeout", provider.name, `no answer within ${provider.timeoutMs} ms; raise timeoutMs or check the server`);
-    throw new ProviderError("http", provider.name, "request failed before a response (unreachable, TLS or redirect); check the endpoint with adec providers");
+    throw new ProviderError("http", provider.name, "request failed before a response (unreachable, TLS or redirect); check it with adec providers --check", "no_response");
   }
   if (!res.ok) {
     await res.body?.cancel().catch(() => {});
-    throw new ProviderError("http", provider.name, `HTTP ${res.status}; check the endpoint, model name and key file`);
+    throw new ProviderError("http", provider.name, `HTTP ${res.status}; check the endpoint, model name and key file`, `status_${res.status}`);
   }
   let text: string | undefined;
   try { text = await readBodyBounded(res, RESPONSE_BYTES); }
@@ -33,7 +36,7 @@ export async function postJson(provider: ProviderConfig, path: string, body: unk
     // The same signal also bounds the body: a stalled body after the headers is a timeout, not a malformed answer.
     if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"))
       throw new ProviderError("timeout", provider.name, `no complete answer within ${provider.timeoutMs} ms; raise timeoutMs or check the server`);
-    throw new ProviderError("http", provider.name, "the response body failed while reading; check the server");
+    throw new ProviderError("http", provider.name, "the response body failed while reading; check the server", "body_failed");
   }
   if (text === undefined) throw new ProviderError("malformed", provider.name, `response body larger than ${RESPONSE_BYTES} bytes`);
   try { return JSON.parse(text); } catch { throw new ProviderError("malformed", provider.name, "response is not JSON"); }

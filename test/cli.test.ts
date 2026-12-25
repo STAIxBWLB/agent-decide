@@ -340,3 +340,30 @@ test("#39: idle exit requires a socket and a positive integer within the timer r
     expect(s.err.at(-1)).toContain("--idle-exit-ms");
   }
 });
+
+test("#81: providers --check asks every provider one synthetic question, logs nothing and shows no key", async () => {
+  const good = fakeServer(() => systemOneAnswer({ ready: 0.9, waiting: 0.1 })), bad = fakeServer(() => new Response(`denied for ${KEY}`, { status: 401 }));
+  try {
+    const s = setup(good.url);
+    const config = join(s.home, "config.json"), entry = { kind: "systemone", model: "fake-1.0", onPrem: true };
+    const write = (providers: Record<string, object>) => writeFileSync(config, JSON.stringify({ providers, default: "good" }));
+    const keyFile = join(s.home, "key.txt");
+    write({ good: { ...entry, endpoint: good.url, keyFile } });
+    expect(await main(["providers", "--check"], s.io)).toBe(EXIT.ok);
+    expect(s.out.at(-1)).toContain("good: answered in ");
+    write({ nokey: { ...entry, endpoint: good.url, keyFile: join(s.home, "missing.txt") }, bad: { ...entry, endpoint: bad.url, keyFile }, good: { ...entry, endpoint: good.url, keyFile } });
+    expect(await main(["providers", "--check", "--json"], s.io)).toBe(EXIT.error);
+    const checks = Object.fromEntries((JSON.parse(s.out.at(-1)!) as { name: string; check: object }[]).map(p => [p.name, p.check]));
+    expect(checks.good).toEqual({ ok: true, reason: "ok", latencyMs: expect.any(Number) });
+    expect(checks.bad).toMatchObject({ ok: false, reason: "http", error: expect.stringContaining("HTTP 401") });
+    expect(checks.nokey).toMatchObject({ ok: false, reason: "key_file", latencyMs: null });
+    expect(await main(["providers", "--check"], s.io)).toBe(EXIT.error);
+    expect(good.seen).toHaveLength(3);
+    const seen = bad.seen.length;
+    expect(await main(["providers", "--json"], s.io)).toBe(EXIT.ok);
+    expect(JSON.parse(s.out.at(-1)!)[0]).not.toHaveProperty("check");
+    expect(bad.seen).toHaveLength(seen);
+    expect(existsSync(join(s.home, "shadow"))).toBe(false);
+    for (const text of [...s.out, ...s.err]) expect(text).not.toContain(KEY);
+  } finally { good.stop(); bad.stop(); }
+});

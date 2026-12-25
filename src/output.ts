@@ -3,7 +3,7 @@
 import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolveColor, streamEnv, streamWidth, wrap, type Span } from "@staix/cli-output";
 import type { RouteOutcomeCalibration, RouteOutcomeEvaluation } from "./route-outcome.ts";
 import type { PlacementDecision } from "./place.ts";
-import type { PlacementReport } from "./shadow.ts";
+import type { PlacementReport, ProviderHealth } from "./shadow.ts";
 import type { manifest } from "./mcp.ts";
 
 export const TOOL = "adec";
@@ -231,7 +231,9 @@ export function routeReportText(d: RouteView, policy: OutputPolicy): string {
   return done(r, policy);
 }
 
-export interface ProviderView { name: string; kind: string; model: string; onPrem: boolean; endpoint: string; default: boolean }
+export interface ProviderView { name: string; kind: string; model: string; onPrem: boolean; endpoint: string; default: boolean; check?: ProviderCheck }
+/** One synthetic question's result; latencyMs is null when no request was sent. */
+export interface ProviderCheck { ok: boolean; reason: string; latencyMs: number | null; error?: string }
 export function providersReport(list: readonly ProviderView[], policy: OutputPolicy): string {
   const r = report(policy).header("adec", "providers", `${list.length} configured`);
   if (!list.length) return done(r.bullet("absent", "no providers in config.json"), policy);
@@ -243,6 +245,9 @@ export function providersReport(list: readonly ProviderView[], policy: OutputPol
     p.default ? { text: fixed[i]![0]!, role: "success" as const } : "", ...fixed[i]!.slice(1), middle(p.endpoint, room),
   ]), 5, { emptyCell: "blank" });
   if (list.some(p => p.default)) r.note(`${markerCell("active", policy.ascii).trim()} default provider`);
+  const checked = list.flatMap(p => p.check ? [{ name: p.name, ...p.check }] : []);
+  if (checked.length) r.section("Check", `${checked.filter(c => c.ok).length}/${checked.length} ok`);
+  for (const c of checked) r.bullet(c.ok ? "ok" : "fail", c.ok ? `${c.name}: answered in ${c.latencyMs} ms` : c.error ?? `${c.name}: ${c.reason}`);
   return done(r, policy);
 }
 
@@ -314,11 +319,11 @@ export function placementText(value: PlacementDecision, policy: OutputPolicy): s
 
 export interface ShadowView {
   placements?: readonly PlacementReport[];
-  questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreement: number | null }[];
-  policies: readonly { policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number; labelled: number; outcomes: Record<string, number> }[];
+  questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreement: number | null; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
+  policies: readonly { policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number; labelled: number; outcomes: Record<string, number>; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
 }
 const words = (o: Record<string, number>) => counts(o).map(([k, n]) => `${n} ${k}`).join(", ") || "none";
-export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolicy): string {
+export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolicy, now?: number): string {
   // The directory is a path: shortened in the middle to fit the header line (the full path is in the error messages and README).
   const r = report(policy).header("adec", "shadow report", middle(dir, lineWidth(policy) - " adec shadow report  ".length));
   if (!s.questions.length && !s.policies.length && !s.placements?.length) {
@@ -336,6 +341,17 @@ export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolic
     .table(["policy", "proposals", "abstentions", "labelled", "limit hits", "no hit"],
       s.placements.map(p => [p.policyId, String(p.placements), String(p.abstentions), String(p.labelled), String(p.limitHits), String(p.noLimitHits)]),
       4, { columnCaps: [20, null, null, null, null, null], clip: true });
+  const failures = [...s.questions.map(q => ({ name: q.questionId, ...q })), ...s.policies.map(p => ({ name: p.policyId, ...p }))].filter(x => x.lastFailure !== null);
+  if (failures.length) {
+    r.section("Provider failures", String(failures.length));
+    let failing = false;
+    for (const { name, lastAnsweredAt, lastFailure } of failures) {
+      const what = `${lastFailure!.reason}${lastFailure!.httpCause ? ` (${lastFailure!.httpCause})` : ""} ${relativeTime(lastFailure!.at, now)}`;
+      if (lastAnsweredAt !== null && lastAnsweredAt >= lastFailure!.at) r.bullet("ok", `${name}: answered ${relativeTime(lastAnsweredAt, now)}, after the last failure, ${what}`);
+      else { failing = true; r.bullet("warn", `${name}: last call failed, ${what}; ${lastAnsweredAt === null ? "never answered" : `last answered ${relativeTime(lastAnsweredAt, now)}`}`); }
+    }
+    if (failing) r.next("adec providers --check");
+  }
   return done(r, policy);
 }
 

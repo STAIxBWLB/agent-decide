@@ -21,11 +21,12 @@ const families = (policy: o.OutputPolicy): [string, string][] => [
   ["route", o.routeReportText(s.route, policy)],
   ["route-no-candidate", o.routeReportText({ ...s.route, alias: null, effort: null, reason: "no_candidate" }, policy)],
   ["providers", o.providersReport(s.providers, policy)],
+  ["providers-check", o.providersReport(s.checkedProviders, policy)],
   ["models", o.modelsReportText(s.models, policy, s.NOW)],
   ["manifest", o.manifestReportText({ ...manifest(), version: "0.0.0" }, policy)],
   ["shadow-label", o.labelledText({ id: s.ask.id, label: "accepted" }, policy)],
   ["predict", o.predictText(40, "preds.jsonl", policy)],
-  ["shadow-report", o.shadowReportText(s.shadow, "/home/u/.adec/shadow", policy)],
+  ["shadow-report", o.shadowReportText(s.shadow, "/home/u/.adec/shadow", policy, s.NOW)],
   ["shadow-report-empty", o.shadowReportText({ questions: [], policies: [] }, "/home/u/.adec/shadow", policy)],
 ];
 const policyFor = (color: string, env: Record<string, string>) => o.outputPolicy(color, env, { out: true, err: true, columns: 80 }) as o.OutputPolicy;

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `adec providers --check` sends one fixed synthetic question to every configured provider and reports the latency or the cause of the failure. It writes no shadow row and exits 1 when a provider fails (#81).
+- `adec shadow report` says when a provider last answered and last failed, per question and per routing policy, so an old failure no longer looks like a current one. The JSON report, the MCP tool and the console plugin carry `lastAnsweredAt` and `lastFailure` (#81).
+- Decision and route rows with reason `http` record `httpCause`: `no_response`, `status_<code>` or `body_failed`. It stays in the local shadow log: the v1 export and the answers of `ask`, `route` and `serve` are unchanged (#81).
+- A `logits` provider whose first token has no option label now says that a model that reasons before it answers cannot be used (#81).
+
 ## [0.5.0] - 2026-12-25
 
 - Require Bun 1.5.0 or later. On an older Bun, `adec` prints the requirement and exits 1 (#70).

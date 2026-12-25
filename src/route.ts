@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { checkProvider, type ProviderConfig } from "./config.ts";
 import { fields, UsageError, type Decider, type Question, type Reason } from "./contract.ts";
-import { decide, type DecideOptions } from "./decide.ts";
+import { decideWithCause, type DecideOptions } from "./decide.ts";
+import type { HttpCause } from "./providers/http.ts";
 import { pairsOf, parsePair, parsePolicy, POLICY_ID, type Pair, type Policy } from "./policy.ts";
 import { appendRoute } from "./shadow.ts";
 
@@ -115,7 +116,7 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
   const id = randomBytes(16).toString("hex");
   const turnPin = options.pins && req.turnId !== undefined ? pinKey(policy.policyId, req.turnId) : undefined;
 
-  const finish = async (pick: Pair | null, reason: RouteReason, extra: { margin?: number; fallbackApplied?: boolean; pinned?: boolean; decider?: Decider | null; error?: string } = {}): Promise<RouteDecision> => {
+  const finish = async (pick: Pair | null, reason: RouteReason, extra: { margin?: number; fallbackApplied?: boolean; pinned?: boolean; decider?: Decider | null; error?: string; httpCause?: HttpCause } = {}): Promise<RouteDecision> => {
     const fallbackApplied = extra.fallbackApplied ?? false, pinned = extra.pinned ?? false;
     if (reason === "explicit" || reason === "no_candidate" || reason === "pinned" || reason === "single") rules.push(reason);
     const cost = pick ? policy.candidates.find(k => k.alias === pick.alias)?.costEstimate : undefined;
@@ -127,7 +128,7 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
     if (pick && turnPin && reason !== "explicit" && !pinned) options.pins!.set(turnPin, { alias: pick.alias, effort: pick.effort });
     if (options.shadowDir !== null) await appendRoute(options.shadowDir, {
       v: 1, kind: "route", id, at: new Date().toISOString(), policyId: policy.policyId,
-      ...(req.turnId === undefined ? {} : { turnIdSha256: sha(req.turnId) }), alias: d.alias, effort: d.effort, reason, rules,
+      ...(req.turnId === undefined ? {} : { turnIdSha256: sha(req.turnId) }), alias: d.alias, effort: d.effort, reason, ...(extra.httpCause === undefined ? {} : { httpCause: extra.httpCause }), rules,
       fallbackApplied, pinned, margin: d.margin, contextTokens: c.contextTokens, pii: sensitive,
       ...(d.decider ? { provider: d.decider.provider, model: d.decider.model, ...(d.decider.version === undefined ? {} : { version: d.decider.version }), latencyMs: d.decider.latencyMs } : {}), evidenceSha256: sha(req.evidence),
       ...(c.current === undefined ? {} : { currentAlias: c.current.alias, currentEffort: c.current.effort }),
@@ -173,9 +174,9 @@ export async function route(request: RouteRequest, policy: Policy, provider: Pro
       return { id: `p${i + 1}`, description: `${desc ? `${desc}; ` : ""}model ${p.alias}, effort ${p.effort}` };
     }),
   };
-  const d = await decide({ question, state: req.evidence, pii: sensitive, minMargin: policy.minMargin }, provider, { shadowDir: null, ...(options.key ? { key: options.key } : {}) });
+  const { decision: d, httpCause } = await decideWithCause({ question, state: req.evidence, pii: sensitive, minMargin: policy.minMargin }, provider, { shadowDir: null, ...(options.key ? { key: options.key } : {}) });
   // No request was built for an over-long state; report no decider.
   const decider = d.reason === "state_too_long" ? null : d.decider;
   if (d.choice !== null) return finish(pairs[Number(d.choice.slice(1)) - 1]!, "ok", { margin: d.margin, decider });
-  return finish(fallback, d.reason, { margin: d.margin, fallbackApplied: true, decider, ...(d.error === undefined ? {} : { error: d.error }) });
+  return finish(fallback, d.reason, { margin: d.margin, fallbackApplied: true, decider, httpCause, ...(d.error === undefined ? {} : { error: d.error }) });
 }

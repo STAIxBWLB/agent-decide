@@ -67,6 +67,7 @@ test("AC3: no label among the top tokens is malformed", async () => {
   try {
     const d = await decide({ question, state: "s" }, provider(fake.url, { kind: "logits" }), noKey);
     expect(d).toMatchObject({ abstain: true, reason: "malformed", choice: null });
+    expect(d.error).toContain("reasons before it answers");
   } finally { fake.stop(); }
 });
 

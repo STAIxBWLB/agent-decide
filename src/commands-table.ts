@@ -209,6 +209,9 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
 ];
 
+/** Options accepted only in place of a command. */
+export const TOP_LEVEL_FLAGS: Record<string, string> = { "--version": "print the package version" };
+
 /** Options every command accepts; parsed before the command's own options. */
 export const GLOBAL_FLAGS: Record<string, string> = {
   "--color": "color: auto, always or never (default auto)",

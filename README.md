@@ -30,6 +30,12 @@ adec --help
 
 Keep `$HOME/.local/bin` on `PATH`. If another copy takes precedence, check its location before updating. Use `asuite update adec` for the Suite-managed copy.
 
+### Compiled executables
+
+[GitHub Releases](https://github.com/STAIxBWLB/agent-decide/releases) after 0.4.0 carry `adec-v<version>-<target>.tar.gz` and its checksum file `adec-v<version>-<target>.sha256` for macOS arm64 (`aarch64-apple-darwin`) and Linux x64 with glibc (`x86_64-unknown-linux-gnu`). Each archive holds one executable named `adec`, which needs no Bun. The npm package stays the way to install on every other platform.
+
+The compiled executable refuses `adec setup console`, because agent-console imports the plugin from disk. Run it from the npm package, or let asuite register the plugin. `adec setup console --undo` works in both.
+
 For development from a checkout, run `bun install --frozen-lockfile` and then `bun bin/adec.js --help`. Configure a provider separately before requesting decisions.
 
 ## Configuration
@@ -83,7 +89,7 @@ Every command takes `--color=auto|always|never` (default `auto`: `NO_COLOR`, `FO
 - `adec serve [--port <n>] [--host 127.0.0.1|::1] [--persist-pins] [--proxy] [--upstream <name>]`: the loopback server (below). SIGHUP reloads configuration, policies and fits; SIGINT or SIGTERM stops. `--persist-pins` keeps route pins across restarts.
 - `adec mcp [--listen <socket> [--idle-exit-ms <n>]]`: serve MCP over stdio or a same-user Unix socket with the tools `adec_ask`, `adec_route`, `adec_models`, `adec_shadow_label`, `adec_shadow_report` and `adec_shadow_gate` (read-only). Inputs are checked by the same functions as the CLI, and a usage error returns the CLI's message. For a socket, create its parent directory first. Each socket session uses its own `ADEC_HOME`, then `HOME/.adec`, then the account's default home with `.adec` appended. Relative home paths resolve against the session's working directory. With `--idle-exit-ms`, the listener removes the socket and exits after that many milliseconds without a connection.
 - `adec manifest [--json]`: describe the package and its shared MCP server, including the session environment keys and which tools are read-only.
-- `adec setup claude|codex|kimi|pi|qwen|jcode|opencode|gemini|agy|all|console [--apply|--undo] [--root <dir>] [--json]`: register `adec mcp` (this Bun and this package's `bin/adec.js`, with `ADEC_HOME` when set) as the `adec` server in a coding host's MCP file through `@staix/agent-hosts`, or the console plugin with agent-console. It previews and writes nothing by default. `--apply` writes the change and a receipt under `$ADEC_HOME/setup`, and `--undo` restores what the receipt recorded, refusing an entry edited since. For a coding host, undo also refuses an entry that asuite manages and tells you to run `asuite sync`. With no adec receipt, host undo reports `unchanged (no-receipt)` and exits 0. `all` covers every host. `agy` writes the project file under `--root` (an absolute directory) and is skipped by `all` without it. `console` writes `$AGENTHUB_HOME/console/plugins/adec.json` with the sha256 of `src/ui/plugin.ts`, so rerun it after an upgrade. Exit 1 when any target is refused.
+- `adec setup claude|codex|kimi|pi|qwen|jcode|opencode|gemini|agy|all|console [--apply|--undo] [--root <dir>] [--json]`: register `adec mcp` (this Bun and this package's `bin/adec.js`, or the compiled executable itself, with `ADEC_HOME` when set) as the `adec` server in a coding host's MCP file through `@staix/agent-hosts`, or the console plugin with agent-console. It previews and writes nothing by default. `--apply` writes the change and a receipt under `$ADEC_HOME/setup`, and `--undo` restores what the receipt recorded, refusing an entry edited since. For a coding host, undo also refuses an entry that asuite manages and tells you to run `asuite sync`. With no adec receipt, host undo reports `unchanged (no-receipt)` and exits 0. `all` covers every host. `agy` writes the project file under `--root` (an absolute directory) and is skipped by `all` without it. `console` writes `$AGENTHUB_HOME/console/plugins/adec.json` with the sha256 of `src/ui/plugin.ts`, so rerun it after an upgrade. Exit 1 when any target is refused.
 
 ## Evaluation records and slices
 

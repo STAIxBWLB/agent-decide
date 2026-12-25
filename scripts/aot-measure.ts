@@ -1,7 +1,8 @@
 /**
  * Compare a compiled bin/adec.js with the JIT run of the same commit (#71): build outside the package, move the
- * executable away from its (deleted) build tree, then check equivalence, probe the source assumptions and time both.
+ * executable away from its (deleted) build tree, then check equivalence and time both.
  * Usage: bun scripts/aot-measure.ts [--runs <n>] [--warmup <n>]   (JSON on stdout, progress on stderr)
+ *        bun scripts/aot-measure.ts --check   (#72: equivalence only; exit 1 on any difference but the refused `setup console` calls)
  */
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cpus, loadavg, release, tmpdir } from "node:os";
@@ -9,8 +10,9 @@ import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { fakeServer, question, systemOneAnswer } from "../test/fakes.ts";
 
-const { values } = parseArgs({ options: { runs: { type: "string", default: "20" }, warmup: { type: "string", default: "3" } } });
-const RUNS = Number(values.runs), WARMUP = Number(values.warmup);
+const { values } = parseArgs({ options: { runs: { type: "string" }, warmup: { type: "string" }, check: { type: "boolean", default: false } } });
+if (values.check && (values.runs ?? values.warmup) !== undefined) throw new Error("--check runs alone, without --runs or --warmup");
+const RUNS = Number(values.runs ?? (values.check ? 1 : 20)), WARMUP = Number(values.warmup ?? (values.check ? 0 : 3));
 if (!Number.isInteger(RUNS) || RUNS < 1 || !Number.isInteger(WARMUP) || WARMUP < 0) throw new Error("--runs: at least 1; --warmup: at least 0");
 
 const REPO = realpathSync(join(import.meta.dir, ".."));
@@ -114,7 +116,12 @@ class Mcp {
     this.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
     return this.call("tools/list");
   }
-  async stop(): Promise<number> { this.proc.stdin.end(); return this.proc.exited; }
+  /** Two servers that fail alike on shutdown would compare as equal, so a nonzero exit stops the run. */
+  async stop(): Promise<void> {
+    this.proc.stdin.end();
+    const exit = await this.proc.exited;
+    if (exit !== 0) throw new Error(`the MCP server exited ${exit} on shutdown`);
+  }
 }
 async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
@@ -151,7 +158,8 @@ async function session(v: Variant) {
     calls[name] = { ms: performance.now() - from, result: mask(JSON.stringify(reply), v) };
     if (name === "adec_ask") id = /\b[0-9a-f]{32}\b/.exec(JSON.stringify(reply))?.[0] ?? "";
   }
-  return { startMs, idleRssMb, calls, list: mask(JSON.stringify(list), v), exit: await mcp.stop() };
+  await mcp.stop();
+  return { startMs, idleRssMb, calls, list: mask(JSON.stringify(list), v) };
 }
 
 function residentMb(pid: number): number {
@@ -213,7 +221,7 @@ try {
 
   log("equivalence");
   const checked: Record<string, number | null> = {};
-  for (const args of [["--help"], ["models"], ["models", "--json"], ["providers", "--json"], ["manifest", "--json"], ["nope"],
+  for (const args of [["--version"], ["--help"], ["models"], ["models", "--json"], ["providers", "--json"], ["manifest", "--json"], ["nope"],
     ["ask", "--question", "question.json", "--state", STATE, "--json"], ["route", "--request", "request.json", "--json"], ["shadow", "report", "--json"]]) {
     const [a, b] = [await run(jit, args), await run(compiled, args)];
     const call = hideState(args.join(" "));
@@ -243,25 +251,55 @@ try {
   for (let i = -WARMUP; i < RUNS; i++) {
     const pair = {} as Record<Name, Awaited<ReturnType<typeof session>>>;
     for (const v of i % 2 ? both : [compiled, jit]) pair[v.name] = await session(v);
-    same("mcp", { list: pair.jit.list, exit: pair.jit.exit }, { list: pair.compiled.list, exit: pair.compiled.exit });
+    same("mcp", { list: pair.jit.list }, { list: pair.compiled.list });
     for (const [name] of TOOL_CALLS) same(`mcp ${name}`, { result: pair.jit.calls[name]!.result }, { result: pair.compiled.calls[name]!.result });
     if (i >= 0) for (const v of both) mcp[v.name].push(pair[v.name]);
   }
   const written = { jit: tree(jit.root, jit), compiled: tree(compiled.root, compiled) };
   same("files written", written.jit, written.compiled);
 
-  log("source assumptions");
-  const probes: Record<string, unknown> = {};
+  log("setup");
+  // Registrations name the program that made them, so the entries are checked by value and by starting them, not compared.
+  const registered: Record<string, unknown> = {}, refused: string[] = [];
+  const pairOf = async (args: string[]) => {
+    const [a, b] = [await run(jit, args), await run(compiled, args)];
+    if (a.exit !== 0) throw new Error(`${args.join(" ")} exited ${a.exit}`);
+    return [a, b] as const;
+  };
+  for (const host of ["claude", "codex"]) for (const flags of [[], ["--apply"]]) same(["setup", host, ...flags].join(" "), ...await pairOf(["setup", host, ...flags, "--json"]));
   for (const v of both) {
-    const out: Record<string, unknown> = {};
-    for (const args of [["setup", "claude", "--json"], ["setup", "claude", "--apply", "--json"], ["setup", "console", "--json"], ["setup", "console", "--apply", "--json"], ["setup", "console", "--undo", "--json"]]) out[args.join(" ")] = await run(v, args);
-    const entry = JSON.parse(readFileSync(join(v.root, "home", ".claude.json"), "utf8")).mcpServers.adec as { command: string; args: string[] };
-    out.entry = JSON.parse(mask(JSON.stringify(entry), v).replaceAll(STAGE, "<stage>").replaceAll(REPO, "<repo>").replaceAll(process.execPath, "<bun>"));
-    const server = new Mcp([entry.command, ...entry.args], v);
-    const said = await server.start().then(r => `tools/list returned ${r.result.tools.length} tools`, (e: Error) => e.message);
-    out["registered entry"] = `${said}; exit ${await server.stop()}; stderr: ${mask(await new Response(server.proc.stderr).text(), v).trim()}`;
-    probes[v.name] = out;
+    const read = (file: string) => readFileSync(join(v.root, "home", file), "utf8");
+    const entries = { claude: JSON.parse(read(".claude.json")).mcpServers.adec, codex: (Bun.TOML.parse(read(".codex/config.toml")) as any).mcp_servers.adec } as Record<string, { command: string; args: string[]; env: Record<string, string> }>;
+    for (const [host, entry] of Object.entries(entries)) {
+      const want = v === compiled ? { command: built.exe, args: ["mcp"] } : { command: process.execPath, args: [join(REPO, "bin", "adec.js"), "mcp"] };
+      same(`setup ${host} --apply (entry, ${v.name})`, { ...want, home: v.env.ADEC_HOME }, { command: entry.command, args: entry.args, home: entry.env.ADEC_HOME });
+      const server = new Mcp([entry.command, ...entry.args], v);
+      const tools = (await server.start()).result.tools.length;
+      await server.stop();
+      registered[`${v.name} ${host}`] = `starts, lists ${tools} tools, exits 0`;
+    }
   }
+  // A receipt is named by the hash of the config path, and each variant has its own root.
+  const files = (v: Variant) => Object.keys(tree(v.root, v)).map(f => f.replace(/entry-[0-9a-f]{64}/, "entry-<sha256>"));
+  same("files written by setup", files(jit), files(compiled));
+  // The compiled build refuses to register the console plugin and writes nothing, but undoes a JIT registration.
+  const beforeConsole = tree(compiled.root, compiled);
+  for (const flags of [[], ["--apply"]]) {
+    const call = ["setup", "console", ...flags].join(" ");
+    const [, b] = await pairOf(["setup", "console", ...flags, "--json"]);
+    if (b.exit === 1 && /"code":\s*"compiled-build"/.test(b.stdout)) refused.push(call);
+    else differences.push({ call, field: "refusal", jit: "exit 1, compiled-build", compiled: `exit ${b.exit}: ${b.stdout.slice(0, 400)}` });
+  }
+  same("files written by the refused setup console calls", beforeConsole, tree(compiled.root, compiled));
+  const byJit = await run({ ...compiled, cmd: jit.cmd }, ["setup", "console", "--apply", "--json"]);
+  if (byJit.exit !== 0) throw new Error(`setup console --apply exited ${byJit.exit}`);
+  same("setup console --undo", ...await pairOf(["setup", "console", "--undo", "--json"]));
+  same("files left by setup console --undo", files(jit), files(compiled));
+
+  const equivalence = { exits: checked, filesWritten: Object.keys(written.compiled), registered, refused, differences };
+  const commit = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: REPO }).stdout.toString().trim() || null;
+  const source = { platform: `${process.platform} ${process.arch}`, bun: { version: Bun.version, revision: Bun.revision }, commit, sourceSha256: sourceSha256() };
+  if (differences.length) process.exitCode = 1;
 
   const summary = (name: Name) => ({
     ...Object.fromEntries(Object.entries(cli).map(([op, c]) => [op, { wallMs: stats(c[name].wall), cpuMs: stats(c[name].cpu), peakRssMb: stats(c[name].peak) }])),
@@ -269,13 +307,12 @@ try {
   });
   const timings = { jit: summary("jit"), compiled: summary("compiled") } as Record<Name, any>;
   const lower = (pick: (t: any) => number) => round((1 - pick(timings.compiled) / pick(timings.jit)) * 100);
-  const commit = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: REPO }).stdout.toString().trim() || null;
-  console.log(JSON.stringify({
-    platform: `${process.platform} ${process.arch}`, kernel: release(), cpus: cpus().length, bun: { version: Bun.version, revision: Bun.revision }, commit, sourceSha256: sourceSha256(),
+  console.log(JSON.stringify(values.check ? { ...source, equivalence } : {
+    ...source, kernel: release(), cpus: cpus().length,
     runs: RUNS, warmup: WARMUP, load: { ...load, after: loadavg().map(round) }, peakRssFloorMb: stats(Array.from({ length: 5 }, () => peak(jit, ["true"]).mb)),
     executable: { bytes: built.bytes, log: built.log }, timings,
     p50WallLowerPercent: { help: lower(t => t["--help"].wallMs.p50), models: lower(t => t.models.wallMs.p50), mcpStart: lower(t => t.mcp.startMs.p50) },
-    equivalence: { exits: checked, filesWritten: Object.keys(written.compiled), differences }, probes,
+    equivalence,
   }, null, 2));
 } finally {
   fake.stop();

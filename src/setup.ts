@@ -62,9 +62,12 @@ const SRC = dirname(new URL(import.meta.url).pathname);
 export const PLUGIN_MODULE = join(SRC, "ui", "plugin.ts");
 const BIN = join(SRC, "..", "bin", "adec.js");
 
-/** The host entry: this Bun runs this package's bootstrap with `mcp`; ADEC_HOME is passed when it is set. */
+/** True inside a `bun build --compile` executable, whose modules live under Bun's virtual root (#72). */
+const compiledBuild = () => import.meta.dir.startsWith("/$bunfs/");
+
+/** The host entry: this executable, or this Bun with this package's bootstrap, runs `mcp`; ADEC_HOME is passed when it is set. */
 function mcpEntry(env: Record<string, string | undefined>): Record<string, unknown> {
-  return { command: process.execPath, args: [BIN, "mcp"], ...(env.ADEC_HOME ? { env: { ADEC_HOME: env.ADEC_HOME } } : {}) };
+  return { command: process.execPath, args: compiledBuild() ? ["mcp"] : [BIN, "mcp"], ...(env.ADEC_HOME ? { env: { ADEC_HOME: env.ADEC_HOME } } : {}) };
 }
 
 function hostItem(host: HostId, mode: SetupMode, home: string, env: Record<string, string | undefined>, receiptDir: string, root: string | undefined): SetupItem {
@@ -115,6 +118,8 @@ function consoleItem(mode: SetupMode, home: string, env: Record<string, string |
     rmSync(receiptFile);
     return { target: "console", change: receipt.before === null ? "removed" : "restored", file };
   }
+  // Decided by the build, not by a failed read: with `--asset=src/ui` the read succeeds, but the path exists only inside the executable.
+  if (compiledBuild()) return { target: "console", change: "refused", file, code: "compiled-build", reason: "agent-console imports the plugin from disk and the compiled executable has no plugin file; run adec setup console from the npm package, or let asuite register it" };
   let moduleSha: string;
   try { moduleSha = sha(readFileSync(PLUGIN_MODULE)); } catch { return { target: "console", change: "refused", file, code: "no-plugin", reason: "the plugin module is missing from this install" }; }
   const after = JSON.stringify({ api: 1, tool: ENTRY_NAME, module: PLUGIN_MODULE, sha256: moduleSha }, null, 2) + "\n";

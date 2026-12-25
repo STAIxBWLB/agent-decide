@@ -1,0 +1,77 @@
+import { beforeAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import pkg from "../package.json";
+import { tempDir } from "./fakes.ts";
+
+// #72: the real executable, not a simulation. The release build's full comparison is `scripts/aot-measure.ts --check`.
+const REPO = realpathSync(join(import.meta.dir, ".."));
+const jit = [process.execPath, join(REPO, "bin", "adec.js")];
+let exe = "";
+
+beforeAll(() => {
+  exe = join(realpathSync(tempDir()), "adec");
+  const made = Bun.spawnSync([process.execPath, "build", "--compile", "--aot", "bin/adec.js", "--outfile", exe], { cwd: REPO });
+  if (made.exitCode !== 0) throw new Error(`compile failed\n${made.stderr}`);
+}, 60_000);
+
+function sandbox() {
+  const base = realpathSync(tempDir());
+  const env = { HOME: join(base, "home"), AGENTHUB_HOME: join(base, "hub"), ADEC_HOME: join(base, "adec") };
+  for (const d of Object.values(env)) mkdirSync(d, { recursive: true });
+  const run = (cmd: string[], ...args: string[]) => {
+    const p = Bun.spawnSync([...cmd, ...args], { cwd: base, env });
+    return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
+  };
+  const setup = (cmd: string[], ...args: string[]) => {
+    const r = run(cmd, "setup", ...args, "--json");
+    return { code: r.code, item: JSON.parse(r.out).items[0] };
+  };
+  return { env, run, setup, claude: join(env.HOME, ".claude.json"), manifest: join(env.AGENTHUB_HOME, "console", "plugins", "adec.json"), receipts: join(env.ADEC_HOME, "setup") };
+}
+const entry = (file: string) => JSON.parse(readFileSync(file, "utf8")).mcpServers.adec;
+
+test("AC4: the compiled --version is the package version", () => {
+  expect(sandbox().run([exe], "--version")).toEqual({ code: 0, out: `${pkg.version}\n`, err: "" });
+});
+
+test("AC2: a compiled apply registers the executable itself, and undo restores the prior bytes", () => {
+  const s = sandbox(), prior = JSON.stringify({ mcpServers: { other: { command: "x" } } }) + "\n";
+  writeFileSync(s.claude, prior);
+  expect(s.setup([exe], "claude", "--apply")).toMatchObject({ code: 0, item: { change: "add" } });
+  expect(entry(s.claude)).toMatchObject({ command: exe, args: ["mcp"], env: { ADEC_HOME: s.env.ADEC_HOME } });
+  expect(s.setup([exe], "claude", "--apply").item.change).toBe("unchanged");
+  expect(s.setup([exe], "claude", "--undo").code).toBe(0);
+  expect(readFileSync(s.claude, "utf8")).toBe(prior);
+});
+
+test("AC2: JIT apply, compiled apply, compiled undo returns to the state before adec setup", () => {
+  const s = sandbox(), prior = JSON.stringify({ mcpServers: { other: { command: "x" } } }) + "\n";
+  writeFileSync(s.claude, prior);
+  expect(s.setup(jit, "claude", "--apply").code).toBe(0);
+  expect(entry(s.claude)).toMatchObject({ command: process.execPath, args: [join(REPO, "bin", "adec.js"), "mcp"] });
+  expect(s.setup([exe], "claude", "--apply")).toMatchObject({ code: 0, item: { change: "replace" } });
+  expect(entry(s.claude)).toMatchObject({ command: exe, args: ["mcp"] });
+  expect(s.setup([exe], "claude", "--undo").code).toBe(0);
+  expect(readFileSync(s.claude, "utf8")).toBe(prior);
+});
+
+test("AC3: compiled setup console refuses preview and apply without writing, and undoes a JIT registration", () => {
+  const s = sandbox();
+  const refuses = () => {
+    for (const flags of [[], ["--apply"]]) {
+      const r = s.setup([exe], "console", ...flags);
+      expect(r).toMatchObject({ code: 1, item: { change: "refused", code: "compiled-build" } });
+      expect(r.item.reason).toContain("from disk");
+      expect(r.item.reason).toContain("npm package");
+    }
+  };
+  refuses();
+  expect([existsSync(s.manifest), existsSync(s.receipts)]).toEqual([false, false]);
+  expect(s.setup(jit, "console", "--apply")).toMatchObject({ code: 0, item: { change: "add" } });
+  const registered = readFileSync(s.manifest, "utf8");
+  refuses();
+  expect(readFileSync(s.manifest, "utf8")).toBe(registered);
+  expect(s.setup([exe], "console", "--undo")).toMatchObject({ code: 0, item: { change: "removed" } });
+  expect(existsSync(s.manifest)).toBe(false);
+});

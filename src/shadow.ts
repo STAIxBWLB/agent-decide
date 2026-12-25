@@ -126,6 +126,7 @@ const PROVIDER_FAILURES = ["timeout", "http", "malformed", "outside_options"];
 function trackHealth(health: ProviderHealth, row: DecisionRecord | RouteRecord): void {
   // The log is a local file: only a time and a cause that adec writes reach the reports.
   // The round trip also refuses a date that does not exist, such as November 31.
+  if (typeof row.at !== "string") return;
   const at = new Date(row.at);
   if (Number.isNaN(at.getTime()) || at.toISOString() !== row.at) return;
   if (PROVIDER_FAILURES.includes(row.reason)) {

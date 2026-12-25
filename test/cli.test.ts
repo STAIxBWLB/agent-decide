@@ -352,7 +352,7 @@ test("#81: a key file that fails while reading is one provider's failure", async
   try {
     const [broken, healthy] = await Promise.all([checkConnection(provider(good.url, { keyFile })), checkConnection(provider(good.url))]);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(broken).toMatchObject({ ok: false, reason: "key_file", latencyMs: null, error: expect.stringContaining("(EIO)") });
+    expect(broken).toMatchObject({ ok: false, reason: "key_file", latencyMs: null, error: expect.stringContaining("(EIO); check the disk") });
     expect(healthy).toMatchObject({ ok: true, reason: "ok" });
     // Elsewhere it stays an I/O error: adec serve answers 500 and logs it, not 400.
     const elsewhere = await readKey(provider(good.url, { keyFile })).catch((e: unknown) => e);
@@ -417,6 +417,8 @@ test("#81: providers --check asks every provider one synthetic question, logs no
     expect(JSON.parse(s.out.at(-1)!)[0]).not.toHaveProperty("check");
     expect(bad.seen).toHaveLength(seen);
     expect(existsSync(join(s.home, "shadow"))).toBe(false);
+    writeFileSync(config, JSON.stringify({ providers: {} }));
+    expect(await main(["providers", "--check"], s.io)).toBe(EXIT.ok);
     for (const text of [...s.out, ...s.err]) expect(text).not.toContain(KEY);
   } finally { good.stop(); bad.stop(); }
 });

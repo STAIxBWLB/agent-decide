@@ -115,6 +115,9 @@ test("#81: the report keeps the newest answer and failure, and ignores rows that
   appendFileSync(join(dir, "2026-12.jsonl"), row(9, "2026-12-12T00:00:00.000Z", "timeout", { httpCause: "status_500" }) + row(10, "zzz", "http")
     + row(11, "2026-12-32T00:00:00.000Z", "http") + row(12, "2027-02-30T00:00:00.000Z", "http"));
   expect((await shadowReport(dir))[0]!.lastFailure).toEqual({ at: "2026-12-12T00:00:00.000Z", reason: "timeout" });
+  // A time that is no string must not abort the report.
+  appendFileSync(join(dir, "2026-12.jsonl"), row(14, { toString: null } as never, "http"));
+  expect((await shadowReport(dir))[0]!.lastFailure).toEqual({ at: "2026-12-12T00:00:00.000Z", reason: "timeout" });
   // A 2xx status is never the cause of a failure.
   appendFileSync(join(dir, "2026-12.jsonl"), row(13, "2026-12-13T00:00:00.000Z", "http", { httpCause: "status_200" }));
   expect((await shadowReport(dir))[0]!.lastFailure).toEqual({ at: "2026-12-13T00:00:00.000Z", reason: "http" });

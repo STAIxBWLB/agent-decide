@@ -15,7 +15,7 @@ export async function checkConnection(provider: ProviderConfig): Promise<Provide
   let key: string | undefined;
   try { key = await readKey(provider); } catch (error) {
     // Any key file problem, a read error included, is this provider's failure; it must not hide the others.
-    const detail = error instanceof UsageError ? error.message : `provider ${provider.name} key file: reading it failed (${(error as NodeJS.ErrnoException).code ?? "unknown error"})`;
+    const detail = error instanceof UsageError ? error.message : `provider ${provider.name} key file: reading it failed (${(error as NodeJS.ErrnoException).code ?? "unknown error"}); check the disk or mount that holds it, then try again`;
     return { ok: false, reason: "key_file", latencyMs: null, error: detail };
   }
   const d = await decide({ question: QUESTION, state: STATE }, provider, { shadowDir: null, key: async () => key });

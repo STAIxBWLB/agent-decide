@@ -15,11 +15,17 @@ export function logitsRequest(provider: ProviderConfig, question: Question, stat
   ].join("\n");
   return {
     model: provider.model,
-    messages: [{ role: "system", content: system }, { role: "user", content: `State (JSON string): ${JSON.stringify(state)}` }],
+    messages: [
+      { role: "system", content: system }, { role: "user", content: `State (JSON string): ${JSON.stringify(state)}` },
+      // No space after the colon: with one, a model may end its answer at once.
+      ...(provider.prefill ? [{ role: "assistant", content: "Answer:" }] : []),
+    ],
     max_tokens: 1,
     temperature: 0,
     logprobs: true,
     top_logprobs: 20,
+    // Extensions of vLLM and compatible servers: continue the last message instead of starting a new one.
+    ...(provider.prefill ? { add_generation_prompt: false, continue_final_message: true } : {}),
   };
 }
 
@@ -46,7 +52,7 @@ export async function askLogits(provider: ProviderConfig, key: string | undefine
     mass[id]! += p;
     total += p;
   }
-  if (total <= 0) throw new ProviderError("malformed", provider.name, "no option label among the first token's candidates; a model that reasons before it answers cannot be used here");
+  if (total <= 0) throw new ProviderError("malformed", provider.name, `no option label among the first token's candidates; ${provider.prefill ? "check that the server supports continue_final_message and that the chat template continues the last message, then run adec providers --check" : "for a model that reasons before it answers, set prefill to true"}`);
   const probabilities: Record<string, number> = {};
   for (const id of Object.keys(mass)) probabilities[id] = mass[id]! / total;
   return { probabilities, labelMass: Math.min(1, total) };

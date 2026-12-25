@@ -77,6 +77,7 @@ test("public entry points validate their inputs like the CLI, before any request
     ["calibrate target", () => api.calibrate(question, [{ state: "s", label: "plan" }], good, { ...key, targetAccuracy: 2 })],
     ["calibrate options", () => api.calibrate(question, [{ state: "s", label: "plan" }], good, { ...key, extra: 1 } as never)],
     ["calibrate provider adapterSha256", () => api.calibrate(question, [{ state: "s", label: "plan" }], { ...good, adapterSha256: "invalid" }, key)],
+    ["calibrate provider prefill", () => api.calibrate(question, [{ state: "s", label: "plan" }], { ...good, kind: "logits", prefill: "yes" as never }, key)],
     ["calibrate provider", () => api.calibrate(question, [{ state: "s", label: "plan" }], badProviders[0]!, key)],
     ["loadFits home", () => api.loadFits("")],
     ["parsePolicy", async () => api.parsePolicy({ ...policy, default: { alias: "fast", effort: "max" } })],

@@ -59,6 +59,8 @@ test("AC3: logits adapter maps labels, merges spacing variants, renormalizes and
     expect(req.body).toMatchObject({ model: "fake-1.0", max_tokens: 1, temperature: 0, logprobs: true, top_logprobs: 20 });
     expect(req.body.messages[0].content).toContain("A: implement - write code");
     expect(req.body.messages[1].content).toBe('State (JSON string): "s"');
+    expect(req.body.messages).toHaveLength(2);
+    expect(Object.keys(req.body)).toEqual(["model", "messages", "max_tokens", "temperature", "logprobs", "top_logprobs"]);
   } finally { fake.stop(); }
 });
 
@@ -67,7 +69,26 @@ test("AC3: no label among the top tokens is malformed", async () => {
   try {
     const d = await decide({ question, state: "s" }, provider(fake.url, { kind: "logits" }), noKey);
     expect(d).toMatchObject({ abstain: true, reason: "malformed", choice: null });
-    expect(d.error).toContain("reasons before it answers");
+    expect(d.error).toContain("set prefill to true");
+    const on = await decide({ question, state: "s" }, provider(fake.url, { kind: "logits", prefill: true }), noKey);
+    expect(on).toMatchObject({ abstain: true, reason: "malformed" });
+    expect(on.error).toMatch(/chat template continues the last message, then run adec providers --check/);
+  } finally { fake.stop(); }
+});
+
+test("#83: prefill starts the answer, so a model that reasons first gives the label as its first token", async () => {
+  // Answers like the real server: a label only when the request continues a started answer.
+  const fake = fakeServer(body => body.continue_final_message === true && body.add_generation_prompt === false && body.messages.at(-1).role === "assistant"
+    ? logitsAnswer([{ token: " B", logprob: Math.log(0.6) }, { token: " A", logprob: Math.log(0.2) }])
+    : logitsAnswer([{ token: " to", logprob: 0 }]));
+  try {
+    expect(await decide({ question, state: "s" }, provider(fake.url, { kind: "logits" }), noKey)).toMatchObject({ abstain: true, reason: "malformed" });
+    const d = await decide({ question, state: "s" }, provider(fake.url, { kind: "logits", prefill: true }), noKey);
+    expect(d.choice).toBe("review");
+    expect(d.probabilities.review).toBeCloseTo(0.75);
+    expect(d.labelMass).toBeCloseTo(0.8);
+    expect(fake.seen[1]!.body.messages.at(-1)).toEqual({ role: "assistant", content: "Answer:" });
+    expect(fake.seen[1]!.body.max_tokens).toBe(1);
   } finally { fake.stop(); }
 });
 

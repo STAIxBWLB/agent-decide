@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseConfig, parseProvider, selectProvider } from "../src/config.ts";
+import { checkProvider, parseConfig, parseProvider, selectProvider, type ProviderConfig } from "../src/config.ts";
 import { UsageError } from "../src/contract.ts";
 
 const ok = { kind: "systemone", endpoint: "https://decider.example/", model: "kev-4b-2026-10", onPrem: false };
@@ -14,6 +14,16 @@ test("adapterSha256 accepts only 64 lowercase hex digits", () => {
   for (const invalid of ["A".repeat(64), "g".repeat(64), "a".repeat(63), 123, null]) {
     expect(() => parseProvider("p", { ...ok, adapterSha256: invalid })).toThrow(/adapterSha256.*64 lowercase hex/);
   }
+});
+
+test("#83: prefill is a boolean for a logits provider only", () => {
+  const logits = { ...ok, kind: "logits" };
+  expect(parseProvider("p", { ...logits, prefill: true }).prefill).toBe(true);
+  expect(parseProvider("p", { ...logits, prefill: false })).toEqual(parseProvider("p", logits));
+  const typed: ProviderConfig = { ...parseProvider("p", logits), prefill: false };
+  expect(checkProvider(typed)).toEqual(parseProvider("p", logits));
+  for (const invalid of ["true", 1, null]) expect(() => parseProvider("p", { ...logits, prefill: invalid })).toThrow(/prefill.*true or false/);
+  for (const prefill of [true, false]) expect(() => parseProvider("p", { ...ok, prefill })).toThrow(/prefill.*logits/);
 });
 
 test("AC9: moving aliases are refused", () => {

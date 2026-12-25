@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendFit, calibrate, fitThreshold, loadFits, modelsReport, temper } from "../src/calibrate.ts";
+import { appendFit, calibrate, findFit, fitThreshold, loadFits, modelsReport, temper } from "../src/calibrate.ts";
 import { EXIT, main } from "../src/cli.ts";
 import { parseConfig } from "../src/config.ts";
 import { UsageError } from "../src/contract.ts";
 import { decide } from "../src/decide.ts";
-import { fakeServer, provider, question, systemOneAnswer, tempDir } from "./fakes.ts";
+import { fakeServer, logitsAnswer, provider, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
 const ids = question.options.map(o => o.id);
 const noKey = { key: async () => undefined };
@@ -131,6 +131,28 @@ test("models reports adapter provenance and stales fits when either hash differs
     expect((await report({ sha256: undefined, adapterSha256: undefined })).fits[0].status).toBe("fitted");
     expect((await report({ sha256: undefined })).fits[0].status).toBe("stale");
     expect((await report({ adapterSha256: undefined })).fits[0].status).toBe("stale");
+  } finally { fake.stop(); }
+});
+
+test("#83: a fit applies only to a provider with the same prefill setting", async () => {
+  const { table, rows } = synthetic(200);
+  const fake = fakeServer(body => {
+    const p = table.get(JSON.parse(body.messages[1].content.slice("State (JSON string): ".length)))!;
+    return logitsAnswer(question.options.map((o, i) => ({ token: "ABC"[i]!, logprob: Math.log(Math.max(1e-9, p[o.id]!)) })));
+  });
+  try {
+    const plain = provider(fake.url, { kind: "logits" }), prefilled = provider(fake.url, { kind: "logits", prefill: true });
+    const [a, b] = [await calibrate(question, rows, plain, noKey), await calibrate(question, rows, prefilled, noKey)];
+    expect(a).not.toHaveProperty("prefill");
+    expect(b.prefill).toBe(true);
+    const home = tempDir();
+    await appendFit(home, a); await appendFit(home, b);
+    const fits = await loadFits(home);
+    expect(fits).toHaveLength(2);
+    expect(findFit(fits, question.questionId, plain)).toEqual(a);
+    expect(findFit(fits, question.questionId, prefilled)).toEqual(b);
+    expect(findFit([a], question.questionId, prefilled)).toBeUndefined();
+    expect(findFit([b], question.questionId, plain)).toBeUndefined();
   } finally { fake.stop(); }
 });
 

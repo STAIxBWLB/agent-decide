@@ -16,6 +16,14 @@ test("adapterSha256 accepts only 64 lowercase hex digits", () => {
   }
 });
 
+test("#83: prefill is a boolean for a logits provider only", () => {
+  const logits = { ...ok, kind: "logits" };
+  expect(parseProvider("p", { ...logits, prefill: true }).prefill).toBe(true);
+  expect(parseProvider("p", { ...logits, prefill: false })).toEqual(parseProvider("p", logits));
+  for (const invalid of ["true", 1, null]) expect(() => parseProvider("p", { ...logits, prefill: invalid })).toThrow(/prefill.*true or false/);
+  expect(() => parseProvider("p", { ...ok, prefill: true })).toThrow(/prefill.*logits/);
+});
+
 test("AC9: moving aliases are refused", () => {
   for (const model of ["latest", "jev-latest", "", " "]) expect(() => parseProvider("p", { ...ok, model })).toThrow(UsageError);
 });

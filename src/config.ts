@@ -15,6 +15,8 @@ export interface ProviderConfig {
   sha256?: string;
   /** SHA-256 of the local adapter. */
   adapterSha256?: string;
+  /** logits only: start the answer with "Answer:" so a model that reasons first gives the label as its first token. */
+  prefill?: true;
   keyFile?: string;
   onPrem: boolean;
   timeoutMs: number;
@@ -98,7 +100,7 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
   const where = `providers.${name}`;
   if (!NAME.test(name)) fail(where, "use 1-32 characters of a-z, 0-9, '_' or '-' for the provider name");
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) fail(where, "expected an object");
-  const allowed = ["kind", "endpoint", "model", "version", "sha256", "adapterSha256", "keyFile", "onPrem", "timeoutMs", "maxStateChars"];
+  const allowed = ["kind", "endpoint", "model", "version", "sha256", "adapterSha256", "keyFile", "onPrem", "timeoutMs", "maxStateChars", "prefill"];
   const p = raw as Record<string, unknown>;
   const unknown = Object.keys(p).filter(k => !allowed.includes(k));
   if (unknown.length) fail(where, `remove ${unknownFields(unknown, allowed)}`);
@@ -109,6 +111,8 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
     fail(`${where}.version`, "give a pinned version of at most 64 characters without spaces; \"latest\" is not accepted");
   if (p.sha256 !== undefined && (typeof p.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.sha256))) fail(`${where}.sha256`, "give the 64 lowercase hex digits of the weights' sha256");
   if (p.adapterSha256 !== undefined && (typeof p.adapterSha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.adapterSha256))) fail(`${where}.adapterSha256`, "give the 64 lowercase hex digits of the adapter's sha256");
+  if (p.prefill !== undefined && typeof p.prefill !== "boolean") fail(`${where}.prefill`, "give true or false");
+  if (p.prefill && p.kind !== "logits") fail(`${where}.prefill`, 'only a "logits" provider takes it; remove it');
   const connection = parseConnection(p, where);
   return {
     name,
@@ -118,6 +122,7 @@ export function parseProvider(name: string, raw: unknown): ProviderConfig {
     ...(p.version === undefined ? {} : { version: p.version as string }),
     ...(p.sha256 === undefined ? {} : { sha256: p.sha256 as string }),
     ...(p.adapterSha256 === undefined ? {} : { adapterSha256: p.adapterSha256 as string }),
+    ...(p.prefill ? { prefill: true as const } : {}),
     timeoutMs: integer(p.timeoutMs, DEFAULT_TIMEOUT_MS, 100, 120_000, `${where}.timeoutMs`),
     maxStateChars: integer(p.maxStateChars, DEFAULT_MAX_STATE_CHARS, 1, 200_000, `${where}.maxStateChars`),
   };

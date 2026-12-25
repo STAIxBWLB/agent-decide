@@ -417,6 +417,8 @@ test("#81: providers --check asks every provider one synthetic question, logs no
     expect(JSON.parse(s.out.at(-1)!)[0]).not.toHaveProperty("check");
     expect(bad.seen).toHaveLength(seen);
     expect(existsSync(join(s.home, "shadow"))).toBe(false);
+    writeFileSync(config, JSON.stringify({ providers: {} }));
+    expect(await main(["providers", "--check"], s.io)).toBe(EXIT.ok);
     for (const text of [...s.out, ...s.err]) expect(text).not.toContain(KEY);
   } finally { good.stop(); bad.stop(); }
 });

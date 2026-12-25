@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { applyEntry, planEntry, resolveHostPaths } from "@staix/agent-hosts";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { main, EXIT, type Io } from "../src/cli.ts";
 import { UsageError } from "../src/contract.ts";
@@ -102,6 +102,37 @@ test.each(["suite-managed", "relative-override", "invalid-receipt"])(
     if (code === "invalid-receipt") expect(readlinkSync(receipt)).toBe(linkedTarget);
   },
 );
+
+test("OpenCode gets a local server entry with one command array, also over an entry in the old form", async () => {
+  const { env } = sandbox(), { ADEC_HOME, ...bare } = env;
+  const file = join(env.HOME, ".config", "opencode", "opencode.json"), bin = realpathSync(join(import.meta.dir, "..", "bin", "adec.js"));
+  const prior = JSON.stringify({ username: "fixture", mcp: { other: { type: "local", command: ["x"], enabled: true }, adec: { command: process.execPath, args: [bin, "mcp"] } } });
+  mkdirSync(join(file, ".."), { recursive: true });
+  const local = { type: "local", command: [process.execPath, bin, "mcp"], enabled: true };
+  for (const [e, want] of [[env, { ...local, environment: { ADEC_HOME } }], [bare, local]] as const) {
+    writeFileSync(file, prior);
+    const setup = async (flag: string) => JSON.parse((await cli(e, ["setup", "opencode", flag, "--json"])).out).items[0].change;
+    expect(await setup("--apply")).toBe("replace");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...JSON.parse(prior), mcp: { ...JSON.parse(prior).mcp, adec: want } });
+    expect(await setup("--apply")).toBe("unchanged");
+    await setup("--undo");
+    expect(readFileSync(file, "utf8")).toBe(prior);
+  }
+});
+
+test("setup registers the real file path from an install directory with a space and Korean characters", () => {
+  const { base, env } = sandbox(), repo = join(import.meta.dir, ".."), install = join(base, "설치 폴더"), bin = join(install, "bin", "adec.js");
+  for (const part of ["bin", "src", "package.json"]) cpSync(join(repo, part), join(install, part), { recursive: true });
+  symlinkSync(join(repo, "node_modules"), join(install, "node_modules"));
+  for (const target of ["claude", "opencode", "console"]) {
+    const r = Bun.spawnSync([process.execPath, bin, "setup", target, "--apply", "--json"], { cwd: base, env });
+    expect({ target, code: r.exitCode, err: r.stderr.toString() }).toEqual({ target, code: 0, err: "" });
+  }
+  const read = (...path: string[]) => JSON.parse(readFileSync(join(...path), "utf8"));
+  expect(read(env.HOME, ".claude.json").mcpServers.adec.args).toEqual([bin, "mcp"]);
+  expect(read(env.HOME, ".config", "opencode", "opencode.json").mcp.adec.command).toEqual([process.execPath, bin, "mcp"]);
+  expect(readFileSync(join(env.AGENTHUB_HOME, "console", "plugins", "adec.json"), "utf8")).toContain(join(install, "src", "ui", "plugin.ts"));
+});
 
 test("Kimi setup reads KIMI_CODE_HOME literally", async () => {
   const { base, env } = sandbox();

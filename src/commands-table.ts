@@ -180,7 +180,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     options: { "--apply": "flag", "--undo": "flag", "--root": "value", ...json },
     flags: { "--apply": "write the entries and their receipts", "--undo": "restore what the receipts recorded", "--root": "absolute workspace directory (agy)", ...JSON_FLAG },
     examples: ["adec setup claude", "adec setup console --apply"],
-    details: "Previews by default and writes nothing. Receipts go to ADEC_HOME/setup. all covers every host; agy needs --root and is skipped without it. console writes AGENTHUB_HOME/console/plugins/adec.json with the plugin's sha256. Exit 1 when any target is refused.",
+    details: "Previews by default and writes nothing. Receipts go to ADEC_HOME/setup. all covers every host; agy needs --root and is skipped without it. console writes AGENTHUB_HOME/console/plugins/adec.json with the plugin's sha256; it needs the npm package, and a compiled adec accepts only --undo for it. Exit 1 when any target is refused.",
   },
   {
     name: "serve", group: "servers",

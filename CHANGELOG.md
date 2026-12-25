@@ -6,6 +6,8 @@
 - GitHub releases carry compiled `adec` executables with SHA-256 checksums for macOS arm64 and Linux x64. They need no Bun, and `adec setup` registers the executable itself. `adec setup console` works only from the npm package; the compiled executable refuses it and still runs `--undo` (#72).
 - Add `adec --version` (#72).
 - `adec setup --apply` suggests an undo only for the targets it changed. For an unchanged or refused target, the undo would remove an earlier registration. The apply and undo commands that setup suggests include `--root <dir>` when they need it (#72).
+- `adec setup opencode` writes a local server entry that OpenCode loads. OpenCode ignored the earlier form; run `adec setup opencode --apply` again to replace it (#77).
+- `adec setup` registers the correct path when adec is installed under a directory with a space or non-ASCII characters. Run `--apply` again for the hosts you set up from such a directory (#77).
 
 ## [0.4.0] - 2026-12-10
 

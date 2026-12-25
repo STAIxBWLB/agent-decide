@@ -62,9 +62,12 @@ const SRC = dirname(new URL(import.meta.url).pathname);
 export const PLUGIN_MODULE = join(SRC, "ui", "plugin.ts");
 const BIN = join(SRC, "..", "bin", "adec.js");
 
-/** The host entry: this Bun runs this package's bootstrap with `mcp`; ADEC_HOME is passed when it is set. */
+/** True inside a `bun build --compile` executable, whose modules live under Bun's virtual root (#72). */
+const compiledBuild = () => import.meta.dir.startsWith("/$bunfs/");
+
+/** The host entry: this executable, or this Bun with this package's bootstrap, runs `mcp`; ADEC_HOME is passed when it is set. */
 function mcpEntry(env: Record<string, string | undefined>): Record<string, unknown> {
-  return { command: process.execPath, args: [BIN, "mcp"], ...(env.ADEC_HOME ? { env: { ADEC_HOME: env.ADEC_HOME } } : {}) };
+  return { command: process.execPath, args: compiledBuild() ? ["mcp"] : [BIN, "mcp"], ...(env.ADEC_HOME ? { env: { ADEC_HOME: env.ADEC_HOME } } : {}) };
 }
 
 function hostItem(host: HostId, mode: SetupMode, home: string, env: Record<string, string | undefined>, receiptDir: string, root: string | undefined): SetupItem {
@@ -95,6 +98,8 @@ interface ConsoleReceipt { v: 1; file: string; before: string | null; after: str
 /** The console manifest: $AGENTHUB_HOME/console/plugins/adec.json with the sha256 of the plugin module. */
 function consoleItem(mode: SetupMode, home: string, env: Record<string, string | undefined>, receiptDir: string): SetupItem {
   const file = join(env.AGENTHUB_HOME || join(home, ".agenthub"), "console", "plugins", `${ENTRY_NAME}.json`);
+  // Before any look at the manifest, and decided by the build rather than by a failed read: with `--asset=src/ui` the read succeeds, but the path exists only inside the executable.
+  if (mode !== "undo" && compiledBuild()) return { target: "console", change: "refused", file, code: "compiled-build", reason: "agent-console imports the plugin from disk and the compiled executable has no plugin file; run adec setup console from the npm package, or let asuite register it" };
   const receiptFile = join(receiptDir, "console.json");
   const read = () => (existsSync(file) ? readFileSync(file, "utf8") : null);
   const linked = (p: string) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };

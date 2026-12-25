@@ -1,7 +1,7 @@
 import { lstat, open, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { appendFit, calibrate, loadFits, modelsReport, parseTargetAccuracy } from "./calibrate.ts";
-import { COMMANDS, GLOBAL_FLAGS, GROUPS, type CommandSpec } from "./commands-table.ts";
+import { COMMANDS, GLOBAL_FLAGS, GROUPS, TOP_LEVEL_FLAGS, type CommandSpec } from "./commands-table.ts";
 import { adecHome, loadConfig, selectProvider } from "./config.ts";
 import { OUTCOME_WORDS, parseMinMargin, parseQuestion, UsageError } from "./contract.ts";
 import { decide } from "./decide.ts";
@@ -38,7 +38,7 @@ export class CommandUsageError extends UsageError {
 const COLOR_VALUES = ["auto", "always", "never"];
 
 interface Parsed { spec: CommandSpec; positional: string[]; values: Record<string, string>; flags: Set<string> }
-export type Invocation = { color: string | undefined } & ({ kind: "run"; parsed: Parsed } | { kind: "help"; spec: CommandSpec | undefined; exit: 0 | 2 });
+export type Invocation = { color: string | undefined } & ({ kind: "run"; parsed: Parsed } | { kind: "help"; spec: CommandSpec | undefined; exit: 0 | 2 } | { kind: "version" });
 
 /** `--color` and `--help`/`-h` are global options: accepted before the command or in any option position, never as another option's value. */
 export function parseArgs(argv: string[]): Invocation {
@@ -62,6 +62,10 @@ export function parseArgs(argv: string[]): Invocation {
     const topic = rest.join(" "), spec = COMMANDS.find(c => c.name === topic);
     if (topic && !spec) throw new CommandUsageError(`help: unknown command ${JSON.stringify(topic)}`, undefined);
     return { color, kind: "help", spec, exit: 0 };
+  }
+  if (words[0] === "--version") {
+    for (let j = 1; j < words.length; j++) if (!takeColor(words[j]!, () => words[++j])) throw new CommandUsageError("--version takes no arguments", undefined);
+    return { color, kind: "version" };
   }
   const spec = [...COMMANDS].sort((a, b) => b.name.split(" ").length - a.name.split(" ").length)
     .find(c => c.name.split(" ").every((w, k) => words[k] === w));
@@ -379,9 +383,10 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
     const call = parseArgs(argv);
     policy = outputPolicy(call.color, io.env, terminal) as OutputPolicy;
     if (call.kind === "help") {
-      io.out(call.spec ? helpCommand(call.spec, GLOBAL_FLAGS, policy) : helpOverview(COMMANDS, GROUPS, policy));
+      io.out(call.spec ? helpCommand(call.spec, GLOBAL_FLAGS, policy) : helpOverview(COMMANDS, GROUPS, TOP_LEVEL_FLAGS, policy));
       return call.exit;
     }
+    if (call.kind === "version") { io.out(VERSION); return EXIT.ok; }
     return await run(call.parsed, io, policy);
   } catch (e) {
     if (e instanceof UsageError) {

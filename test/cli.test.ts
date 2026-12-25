@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import pkg from "../package.json";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as fs from "node:fs/promises";
@@ -251,6 +252,17 @@ test("#14 AC2/AC6: help <command>, <command> --help and -h print the command hel
   const none = setup("http://127.0.0.1:9");
   expect(await main([], none.io)).toBe(EXIT.usage);
   expect(none.out.join("\n")).toContain("Decide\n");
+});
+
+test("#72 AC4: --version prints the package version and takes no arguments", async () => {
+  for (const argv of [["--version"], ["--color=never", "--version"], ["--version", "--color", "never"]]) {
+    const s = setup("http://127.0.0.1:9");
+    expect({ argv, code: await main(argv, s.io), out: s.out, err: s.err }).toEqual({ argv, code: EXIT.ok, out: [pkg.version], err: [] });
+  }
+  for (const argv of [["--version", "ask"], ["ask", "--version"]]) {
+    const s = setup("http://127.0.0.1:9");
+    expect({ argv, code: await main(argv, s.io), out: s.out }).toEqual({ argv, code: EXIT.usage, out: [] });
+  }
 });
 
 test("#14 T2 usage errors: message, then Usage and the help pointer on their own lines", async () => {

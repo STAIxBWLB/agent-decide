@@ -59,13 +59,14 @@ const render = (lines: Span[][], policy: OutputPolicy) => lines.map(line => pain
 
 export interface HelpCommandSpec { name: string; group: string; usage: string; summary: string; flags: Record<string, string>; examples: readonly string[]; details?: string; options: Record<string, "flag" | "value"> }
 
-/** `adec help`: command groups, each command as `  <name>  <summary>`, then the configuration line and a getting-started pointer. */
-export function helpOverview(commands: readonly HelpCommandSpec[], groups: readonly string[], policy: OutputPolicy): string {
+/** `adec help`: command groups, each command as `  <name>  <summary>`, the flags used without a command, then the configuration line and a getting-started pointer. */
+export function helpOverview(commands: readonly HelpCommandSpec[], groups: readonly string[], topLevelFlags: Record<string, string>, policy: OutputPolicy): string {
   const width = lineWidth(policy), lines: Span[][] = [[{ text: `Usage: ${TOOL} <command> [<args>] [--color=auto|always|never]`, role: "header" }]];
   for (const group of groups) {
     const rows = commands.filter(c => c.group === group).map(c => [c.name, c.summary] as [string, string]);
     if (rows.length) lines.push([], section(group[0]!.toUpperCase() + group.slice(1)), ...columns(rows, width));
   }
+  lines.push([], section("Flags"), ...columns(Object.entries(topLevelFlags), width));
   lines.push([], ...wrap("Configuration: $ADEC_HOME/config.json (default ~/.adec).", width, 0).map(t => [{ text: t, role: "hint" as const }]),
     ...wrap(`Run '${TOOL} help <command>' for flags and examples. Start with '${TOOL} help ask'.`, width, 0).map(t => [{ text: t, role: "hint" as const }]));
   return render(lines, policy);
@@ -288,10 +289,15 @@ export function setupReportText(s: SetupView, policy: OutputPolicy): string {
     if (i.file) r.kv([["file", i.file]], 4);
     if (i.reason) r.kv([["why", i.reason]], 4);
   }
-  if (s.mode === "preview" && s.items.some(i => ["add", "replace", "remove"].includes(i.change))) {
-    r.section("Next").note("Nothing was written. Apply it with:").next(`adec setup ${s.target} --apply`);
+  const changed = s.items.filter(i => ["add", "replace", "remove"].includes(i.change)).map(i => i.target);
+  const command = (target: string, flag: string) => `adec setup ${target} ${flag}${target === "agy" || (target === "all" && changed.includes("agy")) ? " --root <dir>" : ""}`;
+  if (s.mode === "preview" && changed.length) {
+    r.section("Next").note("Nothing was written. Apply it with:").next(command(s.target, "--apply"));
   }
-  if (s.mode === "apply") r.note(`Receipts in ${s.receiptDir}; undo with adec setup ${s.target} --undo.`);
+  // Undo is offered only for what this apply changed: for any other target it would remove an earlier registration.
+  if (s.mode === "apply" && changed.length) {
+    r.note(`Receipts in ${s.receiptDir}; undo with ${(changed.length === s.items.length ? [s.target] : changed).map(t => command(t, "--undo")).join(", ")}.`);
+  }
   return done(r, policy);
 }
 

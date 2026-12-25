@@ -1,0 +1,45 @@
+name: Executable
+# Compile adec for each release target, compare it with the JIT run and pack it (#72). A release calls this workflow and
+# attaches its artifacts; a PR labelled ci:macos or a manual run stops at the workflow artifacts.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+permissions:
+  contents: read
+concurrency:
+  group: executable-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:macos')
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - name: Compare the executable with the JIT run
+        run: bun scripts/aot-measure.ts --check
+      - name: Pack and verify the archive
+        run: bun scripts/pack-executable.ts "$RUNNER_TEMP/assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: adec-${{ matrix.target }}
+          # The target in the path fails the upload if the runner's architecture ever stops matching the matrix.
+          path: ${{ runner.temp }}/assets/adec-v*-${{ matrix.target }}.*
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true

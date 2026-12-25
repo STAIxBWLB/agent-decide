@@ -31,7 +31,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "check": "bun x tsc --noEmit && bun scripts/check-boundary.ts && bun test && bun pm pack --dry-run"
+    "test:compiled": "bun test ./test/compiled.ts",
+    "check": "bun x tsc --noEmit && bun check --aot bin/adec.js && bun scripts/check-boundary.ts && bun test && bun pm pack --dry-run"
   },
   "dependencies": {
     "@staix/agent-hosts": "0.7.0",

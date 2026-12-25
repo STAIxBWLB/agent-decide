@@ -29,6 +29,8 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: bun run check
+      # Not part of `check`: npm publishing runs that, and must not wait for a native compile (#72).
+      - run: bun run test:compiled
 
   ci-ok:
     if: always()

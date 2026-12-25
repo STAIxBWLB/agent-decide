@@ -6,7 +6,7 @@ A decision is a proposal. adec never executes, applies or enforces it, and it ne
 
 ## Install
 
-Choose one installation method. Both use [Bun](https://bun.sh) 1.4.4 or later.
+Choose one installation method. Both use [Bun](https://bun.sh) 1.5.0 or later.
 
 ### Standalone install
 

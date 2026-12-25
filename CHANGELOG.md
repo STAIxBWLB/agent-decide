@@ -5,6 +5,7 @@
 - Require Bun 1.5.0 or later. On an older Bun, `adec` prints the requirement and exits 1 (#70).
 - GitHub releases carry compiled `adec` executables with SHA-256 checksums for macOS arm64 and Linux x64. They need no Bun, and `adec setup` registers the executable itself. `adec setup console` works only from the npm package; the compiled executable refuses it and still runs `--undo` (#72).
 - Add `adec --version` (#72).
+- `adec setup --apply` no longer suggests an undo when every target was refused, because nothing was written (#72).
 
 ## [0.4.0] - 2026-12-10
 

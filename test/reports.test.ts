@@ -161,3 +161,12 @@ test("conformance over every command: human output fits 80 columns, color on/off
     expect(JSON.parse(json.out)).toHaveProperty("questions");
   } finally { fake.stop(); }
 });
+
+test("#81: an answer and a failure in the same millisecond keep the warning", () => {
+  const at = "2026-11-28T10:00:00.000Z", health = { lastAnsweredAt: at, lastFailure: { at, reason: "http", httpCause: "status_503" as const } };
+  const text = o.shadowReportText({ questions: [{ questionId: "q", decisions: 2, abstained: { http: 1 }, labelled: 0, agreement: null, ...health }],
+    policies: [{ policyId: "p", routes: 2, byReason: { ok: 1, http: 1 }, fallbackApplied: 1, pinned: 0, labelled: 0, outcomes: {}, ...health }] }, "/d", { color: false, width: 100 } as never, s.NOW);
+  for (const name of ["q", "p"]) expect(text).toContain(`${name}: answered and failed at the same time, http (status_503) 2h ago`);
+  expect(text).toContain("adec providers --check");
+  expect(text).not.toContain("after the last failure");
+});

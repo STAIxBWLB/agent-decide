@@ -4,9 +4,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import * as fs from "node:fs/promises";
 import { EXIT, main } from "../src/cli.ts";
+import { checkConnection } from "../src/provider-check.ts";
 import { readRecords } from "../src/shadow.ts";
 import { COMMANDS } from "../src/commands-table.ts";
-import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
+import { fakeServer, provider, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
 const KEY = "SENTINEL-KEY-7f3a";
 
@@ -341,14 +342,28 @@ test("#39: idle exit requires a socket and a positive integer within the timer r
   }
 });
 
+test("#81: a key file that fails while reading is one provider's failure", async () => {
+  const good = fakeServer(() => systemOneAnswer({ one: 0.9, two: 0.1 }));
+  const keyFile = join(tempDir(), "key.txt");
+  writeFileSync(keyFile, KEY);
+  const handle = await fs.open(keyFile), read = spyOn(Object.getPrototypeOf(handle), "read").mockImplementation(async () => { throw Object.assign(new Error("EIO"), { code: "EIO" }); });
+  try {
+    const [broken, healthy] = await Promise.all([checkConnection(provider(good.url, { keyFile })), checkConnection(provider(good.url))]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(broken).toMatchObject({ ok: false, reason: "key_file", latencyMs: null, error: expect.stringContaining("(EIO)") });
+    expect(healthy).toMatchObject({ ok: true, reason: "ok" });
+  } finally { read.mockRestore(); await handle.close(); good.stop(); }
+});
+
 test("#81: providers --check asks every provider one synthetic question, logs nothing and shows no key", async () => {
-  const good = fakeServer(() => systemOneAnswer({ ready: 0.9, waiting: 0.1 })), bad = fakeServer(() => new Response(`denied for ${KEY}`, { status: 401 }));
+  const good = fakeServer(() => systemOneAnswer({ one: 0.9, two: 0.1 })), bad = fakeServer(() => new Response(`denied for ${KEY}`, { status: 401 }));
   try {
     const s = setup(good.url);
     const config = join(s.home, "config.json"), entry = { kind: "systemone", model: "fake-1.0", onPrem: true };
     const write = (providers: Record<string, object>) => writeFileSync(config, JSON.stringify({ providers, default: "good" }));
     const keyFile = join(s.home, "key.txt");
-    write({ good: { ...entry, endpoint: good.url, keyFile } });
+    // The smallest valid state limit must not fail a healthy provider.
+    write({ good: { ...entry, endpoint: good.url, keyFile, maxStateChars: 1 } });
     expect(await main(["providers", "--check"], s.io)).toBe(EXIT.ok);
     expect(s.out.at(-1)).toContain("good: answered in ");
     write({ nokey: { ...entry, endpoint: good.url, keyFile: join(s.home, "missing.txt") }, bad: { ...entry, endpoint: bad.url, keyFile }, good: { ...entry, endpoint: good.url, keyFile } });

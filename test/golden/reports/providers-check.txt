@@ -8,4 +8,5 @@
 
 ▸ Check (1/2 ok)
   ✓  local: answered in 118 ms
-  ✗  provider cloud: HTTP 401; check the endpoint, model name and key file
+  ✗  provider cloud: HTTP 401; check the endpoint, model name and key file, then
+     run adec providers --check

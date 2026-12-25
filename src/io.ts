@@ -24,7 +24,10 @@ export async function readTextBounded(path: string, max: number, what: string): 
       chunks.push(buf.subarray(0, bytesRead));
     }
     return Buffer.concat(chunks).toString("utf8");
-  } finally { await handle.close(); }
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    throw new UsageError(`${what}: reading ${path} failed (${(error as NodeJS.ErrnoException).code ?? "error"}); check the file system it is on`);
+  } finally { await handle.close().catch(() => {}); } // read-only: a failed close loses nothing
 }
 
 export async function readJsonBounded(path: string, max: number, what: string): Promise<unknown> {

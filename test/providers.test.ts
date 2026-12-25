@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { UsageError } from "../src/contract.ts";
-import { decide } from "../src/decide.ts";
+import { decide, decideWithCause } from "../src/decide.ts";
 import { EVIDENCE_SENTENCE } from "../src/providers/systemone.ts";
 import { fakeServer, logitsAnswer, provider, question, systemOneAnswer } from "./fakes.ts";
 
@@ -101,11 +101,14 @@ test("AC5: PII never reaches an off-prem provider, and the key is not even read"
 });
 
 test("redirects are refused so a key never follows them", async () => {
-  const fake = fakeServer(() => new Response(null, { status: 307, headers: { location: "http://127.0.0.1:9/elsewhere" } }));
+  const target = fakeServer(() => systemOneAnswer({ implement: 1, review: 0, plan: 0 }));
+  const fake = fakeServer(() => new Response(null, { status: 307, headers: { location: target.url } }));
   try {
-    const d = await decide({ question, state: "s" }, provider(fake.url), { shadowDir: null, key: async () => "k" });
-    expect(d).toMatchObject({ abstain: true, reason: "http" });
-  } finally { fake.stop(); }
+    const { decision, httpCause } = await decideWithCause({ question, state: "s" }, provider(fake.url), { shadowDir: null, key: async () => "k" });
+    expect(decision).toMatchObject({ abstain: true, reason: "http", error: expect.stringContaining("adec providers --check") });
+    expect(httpCause).toBe("status_307");
+    expect(target.seen).toHaveLength(0);
+  } finally { fake.stop(); target.stop(); }
 });
 
 test("review F1: a server-supplied model string is never reported (it could reflect the key or state)", async () => {

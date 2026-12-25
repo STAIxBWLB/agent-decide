@@ -20,7 +20,7 @@ export const providers = [
 ];
 export const checkedProviders = [
   { ...providers[0]!, check: { ok: true, reason: "ok", latencyMs: 118 } },
-  { ...providers[1]!, check: { ok: false, reason: "http", latencyMs: 40, error: "provider cloud: HTTP 401; check the endpoint, model name and key file" } },
+  { ...providers[1]!, check: { ok: false, reason: "http", latencyMs: 40, error: "provider cloud: HTTP 401; check the endpoint, model name and key file, then run adec providers --check" } },
 ];
 export const models = [
   { name: "local", kind: "systemone", model: "qwen3-8b", version: "2026-11", sha256: "ab".repeat(32), adapterSha256: "cd".repeat(32), onPrem: true, default: true,

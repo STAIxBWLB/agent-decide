@@ -347,7 +347,9 @@ export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolic
     let failing = false;
     for (const { name, lastAnsweredAt, lastFailure } of failures) {
       const what = `${lastFailure!.reason}${lastFailure!.httpCause ? ` (${lastFailure!.httpCause})` : ""} ${relativeTime(lastFailure!.at, now)}`;
-      if (lastAnsweredAt !== null && lastAnsweredAt >= lastFailure!.at) r.bullet("ok", `${name}: answered ${relativeTime(lastAnsweredAt, now)}, after the last failure, ${what}`);
+      if (lastAnsweredAt !== null && lastAnsweredAt > lastFailure!.at) r.bullet("ok", `${name}: answered ${relativeTime(lastAnsweredAt, now)}, after the last failure, ${what}`);
+      // Calls that end in the same millisecond have no known order, so the failure keeps its warning.
+      else if (lastAnsweredAt === lastFailure!.at) { failing = true; r.bullet("warn", `${name}: answered and failed at the same time, ${what}`); }
       else { failing = true; r.bullet("warn", `${name}: last call failed, ${what}; ${lastAnsweredAt === null ? "never answered" : `last answered ${relativeTime(lastAnsweredAt, now)}`}`); }
     }
     if (failing) r.next("adec providers --check");

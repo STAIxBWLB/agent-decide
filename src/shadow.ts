@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { OPTION_ID, OUTCOME_WORDS, UsageError, type Decision, type Question } from "./contract.ts";
 import { appendLine, readTextBounded } from "./io.ts";
-import type { HttpCause } from "./providers/http.ts";
+import { isHttpCause, type HttpCause } from "./providers/http.ts";
 
 /**
  * Content-free decision log: ids, counts and closed words only. Never state, instructions or option descriptions.
@@ -122,11 +122,14 @@ export async function recordOutcome(dir: string, id: string, label: string, at =
 
 /** When the provider last answered and last failed. Rows that called no provider count as neither. */
 export interface ProviderHealth { lastAnsweredAt: string | null; lastFailure: { at: string; reason: string; httpCause?: HttpCause } | null }
+const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const PROVIDER_FAILURES = ["timeout", "http", "malformed", "outside_options"];
 function trackHealth(health: ProviderHealth, row: DecisionRecord | RouteRecord): void {
+  // The log is a local file: only a time and a cause that adec writes reach the reports.
+  if (typeof row.at !== "string" || !ISO_TIME.test(row.at) || Number.isNaN(Date.parse(row.at))) return;
   if (PROVIDER_FAILURES.includes(row.reason)) {
     if (health.lastFailure === null || row.at >= health.lastFailure.at)
-      health.lastFailure = { at: row.at, reason: row.reason, ...(row.httpCause === undefined ? {} : { httpCause: row.httpCause }) };
+      health.lastFailure = { at: row.at, reason: row.reason, ...(row.reason === "http" && isHttpCause(row.httpCause) ? { httpCause: row.httpCause } : {}) };
   } else if ((row.reason === "ok" || row.reason === "low_margin") && (health.lastAnsweredAt === null || row.at > health.lastAnsweredAt)) health.lastAnsweredAt = row.at;
 }
 

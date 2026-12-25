@@ -51,3 +51,23 @@ test("compare excludes pairs skipped on either side, preserves empty/null metric
     await expect(compareRows(a, b, options as never)).rejects.toThrow(UsageError);
   }
 });
+
+// #73 T1: the behaviour before the paired comparison outcome exists. The comments mark what #73 AC1 has to change.
+test("#73 control: today's comparison counts a repeated case twice and refuses, without an abstention, what it cannot pair", async () => {
+  const of = (x: EvalRowResult[], y: EvalRowResult[]) => compareRows(x, y, { seed: 1, resamples: 10 });
+  expect((await of([row(0, true), row(1, true)], [row(0, true), row(1, true)])).n).toBe(2);
+  // One case (same id and input hash) under two row numbers is counted twice; AC1 wants it once.
+  const repeated = { ...row(0, true), n: 1 };
+  expect(await of([row(0, true), repeated], [row(0, true), repeated])).toMatchObject({ n: 2, bothCorrect: 2 });
+  // A lost attempt ends the whole comparison as an error, not as an outcome with a reason.
+  await expect(of([row(0, true), row(1, true)], [row(0, true)])).rejects.toThrow("row count mismatch");
+  // A skipped attempt leaves the denominator, and the result does not say how many did.
+  const lost: EvalRowResult = { v: 1, n: 1, id: "row-1", rowSha256: row(1, true).rowSha256, label: "yes", tags: ["ko"], skipped: true };
+  const partial = await of([row(0, true), row(1, true)], [row(0, true), lost]);
+  expect(partial.n).toBe(1);
+  expect(Object.keys(partial)).not.toContain("skipped");
+  // Row results have no place for tokens or a budget, so neither can be missing yet.
+  for (const extra of [{ tokens: 10 }, { budget: 10 }]) await expect(of([{ ...row(0, true), ...extra } as EvalRowResult], [row(0, true)])).rejects.toThrow("1 unknown field");
+  // Latency is in the rows but not in the comparison.
+  expect(await of([{ ...row(0, true), latencyMs: 100 }], [row(0, true)])).toEqual(await of([row(0, true)], [row(0, true)]));
+});

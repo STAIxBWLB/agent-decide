@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Require Bun 1.5.0 or later. On an older Bun, `adec` prints the requirement and exits 1 (#70).
+
 ## [0.4.0] - 2026-12-10
 
 - Report adapter SHA-256 provenance in `adec models`. Calibration fits become stale when the configured weights or adapter hash differs from the recorded value.

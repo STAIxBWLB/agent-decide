@@ -98,6 +98,8 @@ interface ConsoleReceipt { v: 1; file: string; before: string | null; after: str
 /** The console manifest: $AGENTHUB_HOME/console/plugins/adec.json with the sha256 of the plugin module. */
 function consoleItem(mode: SetupMode, home: string, env: Record<string, string | undefined>, receiptDir: string): SetupItem {
   const file = join(env.AGENTHUB_HOME || join(home, ".agenthub"), "console", "plugins", `${ENTRY_NAME}.json`);
+  // Before any look at the manifest, and decided by the build rather than by a failed read: with `--asset=src/ui` the read succeeds, but the path exists only inside the executable.
+  if (mode !== "undo" && compiledBuild()) return { target: "console", change: "refused", file, code: "compiled-build", reason: "agent-console imports the plugin from disk and the compiled executable has no plugin file; run adec setup console from the npm package, or let asuite register it" };
   const receiptFile = join(receiptDir, "console.json");
   const read = () => (existsSync(file) ? readFileSync(file, "utf8") : null);
   const linked = (p: string) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
@@ -118,8 +120,6 @@ function consoleItem(mode: SetupMode, home: string, env: Record<string, string |
     rmSync(receiptFile);
     return { target: "console", change: receipt.before === null ? "removed" : "restored", file };
   }
-  // Decided by the build, not by a failed read: with `--asset=src/ui` the read succeeds, but the path exists only inside the executable.
-  if (compiledBuild()) return { target: "console", change: "refused", file, code: "compiled-build", reason: "agent-console imports the plugin from disk and the compiled executable has no plugin file; run adec setup console from the npm package, or let asuite register it" };
   let moduleSha: string;
   try { moduleSha = sha(readFileSync(PLUGIN_MODULE)); } catch { return { target: "console", change: "refused", file, code: "no-plugin", reason: "the plugin module is missing from this install" }; }
   const after = JSON.stringify({ api: 1, tool: ENTRY_NAME, module: PLUGIN_MODULE, sha256: moduleSha }, null, 2) + "\n";

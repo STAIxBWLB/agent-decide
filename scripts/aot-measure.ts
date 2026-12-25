@@ -221,6 +221,15 @@ try {
 
   log("equivalence");
   const checked: Record<string, number | null> = {};
+  // Unconfigured first: the same calls with a home that has no config.json.
+  const bare = (v: Variant): Variant => ({ ...v, env: { ...v.env, ADEC_HOME: join(v.root, "bare") } });
+  for (const [args, exit] of [[["--version"], 0], [["--help"], 0], [["models"], 2], [["providers", "--json"], 2], [["manifest", "--json"], 0], [["ask", "--question", "question.json", "--state", STATE], 2]] as const) {
+    const [a, b] = [await run(bare(jit), [...args]), await run(bare(compiled), [...args])];
+    const call = `unconfigured ${hideState(args.join(" "))}`;
+    if (a.exit !== exit) throw new Error(`${call} exited ${a.exit}: ${a.stdout}${a.stderr}`);
+    checked[call] = a.exit;
+    same(call, a, b);
+  }
   for (const args of [["--version"], ["--help"], ["models"], ["models", "--json"], ["providers", "--json"], ["manifest", "--json"], ["nope"],
     ["ask", "--question", "question.json", "--state", STATE, "--json"], ["route", "--request", "request.json", "--json"], ["shadow", "report", "--json"]]) {
     const [a, b] = [await run(jit, args), await run(compiled, args)];
@@ -266,10 +275,19 @@ try {
     if (a.exit !== 0) throw new Error(`${args.join(" ")} exited ${a.exit}`);
     return [a, b] as const;
   };
+  const hostFiles = { claude: ".claude.json", codex: ".codex/config.toml" };
+  for (const v of both) {
+    mkdirSync(join(v.root, "home", ".codex"));
+    writeFileSync(join(v.root, "home", hostFiles.claude), JSON.stringify({ theme: "dark", mcpServers: { other: { command: "x" } } }));
+    writeFileSync(join(v.root, "home", hostFiles.codex), 'model = "m"\n\n[mcp_servers.other]\ncommand = "x"\n');
+  }
+  const beforeHosts = [tree(jit.root, jit), tree(compiled.root, compiled)] as const;
   for (const host of ["claude", "codex"]) for (const flags of [[], ["--apply"]]) same(["setup", host, ...flags].join(" "), ...await pairOf(["setup", host, ...flags, "--json"]));
+  const rest: Record<string, unknown>[] = []; // what the registration wrote beside the command and its arguments
   for (const v of both) {
     const read = (file: string) => readFileSync(join(v.root, "home", file), "utf8");
-    const entries = { claude: JSON.parse(read(".claude.json")).mcpServers.adec, codex: (Bun.TOML.parse(read(".codex/config.toml")) as any).mcp_servers.adec } as Record<string, { command: string; args: string[]; env: Record<string, string> }>;
+    const written = { claude: JSON.parse(read(hostFiles.claude)), codex: Bun.TOML.parse(read(hostFiles.codex)) as any };
+    const entries = { claude: written.claude.mcpServers.adec, codex: written.codex.mcp_servers.adec } as Record<string, { command: string; args: string[]; env: Record<string, string> }>;
     for (const [host, entry] of Object.entries(entries)) {
       const want = v === compiled ? { command: built.exe, args: ["mcp"] } : { command: process.execPath, args: [join(REPO, "bin", "adec.js"), "mcp"] };
       same(`setup ${host} --apply (entry, ${v.name})`, { ...want, home: v.env.ADEC_HOME }, { command: entry.command, args: entry.args, home: entry.env.ADEC_HOME });
@@ -277,11 +295,17 @@ try {
       const tools = (await server.start()).result.tools.length;
       await server.stop();
       registered[`${v.name} ${host}`] = `starts, lists ${tools} tools, exits 0`;
+      entry.command = "<command>"; entry.args = ["<args>"];
     }
+    rest.push({ claude: mask(JSON.stringify(written.claude), v), codex: mask(JSON.stringify(written.codex), v) });
   }
+  same("host files apart from the command", rest[0]!, rest[1]!);
   // A receipt is named by the hash of the config path, and each variant has its own root.
   const files = (v: Variant) => Object.keys(tree(v.root, v)).map(f => f.replace(/entry-[0-9a-f]{64}/, "entry-<sha256>"));
   same("files written by setup", files(jit), files(compiled));
+  // Undo reads the receipts back: every file returns to its bytes from before the registration.
+  for (const host of ["claude", "codex"]) same(`setup ${host} --undo`, ...await pairOf(["setup", host, "--undo", "--json"]));
+  for (const [i, v] of both.entries()) same(`files after setup --undo (${v.name})`, beforeHosts[i]!, tree(v.root, v));
   // The compiled build refuses to register the console plugin and writes nothing, but undoes a JIT registration.
   const beforeConsole = tree(compiled.root, compiled);
   for (const flags of [[], ["--apply"]]) {

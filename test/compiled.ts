@@ -1,22 +1,24 @@
-import { beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json";
-import { tempDir } from "./fakes.ts";
 
-// #72: the real executable, not a simulation. The release build's full comparison is `scripts/aot-measure.ts --check`.
+// #72: the real executable, not a simulation. `bun run test:compiled` runs this file; its name keeps it out of `bun test`, because
+// npm publishing waits for `bun run check` and must not wait for a native compile. The full comparison is `scripts/aot-measure.ts --check`.
 const REPO = realpathSync(join(import.meta.dir, ".."));
 const jit = [process.execPath, join(REPO, "bin", "adec.js")];
-let exe = "";
+const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "adec-compiled-")));
+const exe = join(ROOT, "adec");
+afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 beforeAll(() => {
-  exe = join(realpathSync(tempDir()), "adec");
   const made = Bun.spawnSync([process.execPath, "build", "--compile", "--aot", "bin/adec.js", "--outfile", exe], { cwd: REPO });
   if (made.exitCode !== 0) throw new Error(`compile failed\n${made.stderr}`);
 }, 60_000);
 
 function sandbox() {
-  const base = realpathSync(tempDir());
+  const base = mkdtempSync(join(ROOT, "s-"));
   const env = { HOME: join(base, "home"), AGENTHUB_HOME: join(base, "hub"), ADEC_HOME: join(base, "adec") };
   for (const d of Object.values(env)) mkdirSync(d, { recursive: true });
   const run = (cmd: string[], ...args: string[]) => {
@@ -74,4 +76,7 @@ test("AC3: compiled setup console refuses preview and apply without writing, and
   expect(readFileSync(s.manifest, "utf8")).toBe(registered);
   expect(s.setup([exe], "console", "--undo")).toMatchObject({ code: 0, item: { change: "removed" } });
   expect(existsSync(s.manifest)).toBe(false);
+  // The refusal comes before any look at the manifest, so a linked one gets the same remedy.
+  symlinkSync(join(s.env.HOME, "nowhere"), s.manifest);
+  refuses();
 });

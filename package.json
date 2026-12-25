@@ -31,6 +31,7 @@
     "LICENSE"
   ],
   "scripts": {
+    "test:compiled": "bun test ./test/compiled.ts",
     "check": "bun x tsc --noEmit && bun check --aot bin/adec.js && bun scripts/check-boundary.ts && bun test && bun pm pack --dry-run"
   },
   "dependencies": {

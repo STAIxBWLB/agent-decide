@@ -2,13 +2,17 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { OPTION_ID, OUTCOME_WORDS, UsageError, type Decision, type Question } from "./contract.ts";
 import { appendLine, readTextBounded } from "./io.ts";
+import { isHttpCause, type HttpCause } from "./providers/http.ts";
 
-/** Content-free decision log: ids, counts and closed words only. Never state, instructions or option descriptions. */
+/**
+ * Content-free decision log: ids, counts and closed words only. Never state, instructions or option descriptions.
+ * httpCause stays local (not in the v1 export); an "http" row without it was written before 0.5.1.
+ */
 export interface DecisionRecord {
   v: 1; kind: "decision"; id: string; at: string; questionId: string; optionCount: number; options: string[];
   choice: string | null; margin: number; abstain: boolean; reason: string;
   provider: string; model: string; version?: string; latencyMs: number; labelMass?: number; calibratedAt?: string; stateSha256: string;
-  current?: string; tags?: string[]; pii?: boolean;
+  current?: string; tags?: string[]; pii?: boolean; httpCause?: HttpCause;
 }
 /** identitySha256: sha256 of the verified console identity that labelled it (agent-console plugin only). */
 export interface OutcomeRecord { v: 1; kind: "outcome"; id: string; at: string; label: string; identitySha256?: string; upstreamStatus?: number; pii?: boolean }
@@ -17,7 +21,7 @@ export interface RouteRecord {
   v: 1; kind: "route"; id: string; at: string; policyId: string; turnIdSha256?: string; alias: string | null; effort: string | null;
   reason: string; rules: string[]; fallbackApplied: boolean; pinned: boolean; margin: number; contextTokens: number; pii: boolean;
   provider?: string; model?: string; version?: string; latencyMs?: number; evidenceSha256: string;
-  currentAlias?: string; currentEffort?: string;
+  currentAlias?: string; currentEffort?: string; httpCause?: HttpCause;
 }
 /** What happened to a routed turn. */
 export const ROUTE_OUTCOME_WORDS = ["completed", "failed", "retried", "unknown"] as const;
@@ -37,7 +41,7 @@ async function append(dir: string, at: Date, row: object) {
   await appendLine(join(dir, `${at.toISOString().slice(0, 7)}.jsonl`), JSON.stringify(row));
 }
 
-export async function appendDecision(dir: string, question: Question, decision: Decision, stateSha256: string, metadata: Pick<DecisionRecord, "current" | "tags" | "pii"> = {}, at = new Date()) {
+export async function appendDecision(dir: string, question: Question, decision: Decision, stateSha256: string, metadata: Pick<DecisionRecord, "current" | "tags" | "pii" | "httpCause"> = {}, at = new Date()) {
   const row: DecisionRecord = {
     v: 1, kind: "decision", id: decision.id, at: at.toISOString(), questionId: decision.questionId, optionCount: question.options.length, options: question.options.map(o => o.id),
     choice: decision.choice, margin: decision.margin, abstain: decision.abstain, reason: decision.reason,
@@ -48,6 +52,7 @@ export async function appendDecision(dir: string, question: Question, decision: 
     ...(metadata.current === undefined ? {} : { current: metadata.current }),
     ...(metadata.tags === undefined ? {} : { tags: metadata.tags }),
     ...(metadata.pii === undefined ? {} : { pii: metadata.pii }),
+    ...(metadata.httpCause === undefined ? {} : { httpCause: metadata.httpCause }),
   };
   await append(dir, at, row);
 }
@@ -115,7 +120,21 @@ export async function recordOutcome(dir: string, id: string, label: string, at =
   return row;
 }
 
-export interface QuestionReport { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreed: number; agreement: number | null }
+/** When the provider last answered and last failed. Rows that called no provider count as neither. */
+export interface ProviderHealth { lastAnsweredAt: string | null; lastFailure: { at: string; reason: string; httpCause?: HttpCause } | null }
+const PROVIDER_FAILURES = ["timeout", "http", "malformed", "outside_options"];
+function trackHealth(health: ProviderHealth, row: DecisionRecord | RouteRecord): void {
+  // The log is a local file: only a time and a cause that adec writes reach the reports.
+  // The round trip also refuses a date that does not exist, such as November 31.
+  const at = new Date(row.at);
+  if (Number.isNaN(at.getTime()) || at.toISOString() !== row.at) return;
+  if (PROVIDER_FAILURES.includes(row.reason)) {
+    if (health.lastFailure === null || row.at >= health.lastFailure.at)
+      health.lastFailure = { at: row.at, reason: row.reason, ...(row.reason === "http" && isHttpCause(row.httpCause) ? { httpCause: row.httpCause } : {}) };
+  } else if ((row.reason === "ok" || row.reason === "low_margin") && (health.lastAnsweredAt === null || row.at > health.lastAnsweredAt)) health.lastAnsweredAt = row.at;
+}
+
+export interface QuestionReport extends ProviderHealth { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreed: number; agreement: number | null }
 
 /** Per-question counts; the latest outcome for a decision wins; agreement counts labelled decisions with a choice. */
 function checkDir(dir: unknown, what: string): void {
@@ -130,8 +149,9 @@ export async function shadowReport(dir: string): Promise<QuestionReport[]> {
   const by = new Map<string, QuestionReport & { compared: number }>();
   for (const r of rows) {
     if (r.kind !== "decision") continue;
-    const q = by.get(r.questionId) ?? { questionId: r.questionId, decisions: 0, abstained: {}, labelled: 0, agreed: 0, agreement: null, compared: 0 };
+    const q = by.get(r.questionId) ?? { questionId: r.questionId, decisions: 0, abstained: {}, labelled: 0, agreed: 0, agreement: null, compared: 0, lastAnsweredAt: null, lastFailure: null };
     q.decisions++;
+    trackHealth(q, r);
     if (r.abstain) q.abstained[r.reason] = (q.abstained[r.reason] ?? 0) + 1;
     const label = outcomes.get(r.id);
     if (label !== undefined) {
@@ -144,7 +164,7 @@ export async function shadowReport(dir: string): Promise<QuestionReport[]> {
     .map(({ compared, ...q }) => ({ ...q, agreement: compared ? q.agreed / compared : null }));
 }
 
-export interface PolicyReport {
+export interface PolicyReport extends ProviderHealth {
   policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number;
   labelled: number; outcomes: Record<string, number>;
 }
@@ -158,8 +178,9 @@ export async function routeReport(dir: string): Promise<PolicyReport[]> {
   const by = new Map<string, PolicyReport>();
   for (const r of rows) {
     if (r.kind !== "route") continue;
-    const p = by.get(r.policyId) ?? { policyId: r.policyId, routes: 0, byReason: {}, fallbackApplied: 0, pinned: 0, labelled: 0, outcomes: {} };
+    const p = by.get(r.policyId) ?? { policyId: r.policyId, routes: 0, byReason: {}, fallbackApplied: 0, pinned: 0, labelled: 0, outcomes: {}, lastAnsweredAt: null, lastFailure: null };
     p.routes++;
+    trackHealth(p, r);
     p.byReason[r.reason] = (p.byReason[r.reason] ?? 0) + 1;
     if (r.fallbackApplied) p.fallbackApplied++;
     if (r.pinned) p.pinned++;

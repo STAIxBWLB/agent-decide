@@ -8,3 +8,10 @@
   POLICY  ROUTES  FALLBACK  PINNED  LABELLED  BY REASON            OUTCOMES
   chat    300     20        140     60        280 ok, 20 fallback  55 completed,
                                                                    5 failed
+
+▸ Provider failures (2)
+  ✓  question ahub.triage.v1: answered 3h ago, after the last failure, http
+     (status_503) 8d ago
+  ⚠  policy chat: last call failed, http (no_response) 2h ago; last answered 2d
+     ago
+    →  adec providers --check

@@ -21,11 +21,12 @@ const families = (policy: o.OutputPolicy): [string, string][] => [
   ["route", o.routeReportText(s.route, policy)],
   ["route-no-candidate", o.routeReportText({ ...s.route, alias: null, effort: null, reason: "no_candidate" }, policy)],
   ["providers", o.providersReport(s.providers, policy)],
+  ["providers-check", o.providersReport(s.checkedProviders, policy)],
   ["models", o.modelsReportText(s.models, policy, s.NOW)],
   ["manifest", o.manifestReportText({ ...manifest(), version: "0.0.0" }, policy)],
   ["shadow-label", o.labelledText({ id: s.ask.id, label: "accepted" }, policy)],
   ["predict", o.predictText(40, "preds.jsonl", policy)],
-  ["shadow-report", o.shadowReportText(s.shadow, "/home/u/.adec/shadow", policy)],
+  ["shadow-report", o.shadowReportText(s.shadow, "/home/u/.adec/shadow", policy, s.NOW)],
   ["shadow-report-empty", o.shadowReportText({ questions: [], policies: [] }, "/home/u/.adec/shadow", policy)],
 ];
 const policyFor = (color: string, env: Record<string, string>) => o.outputPolicy(color, env, { out: true, err: true, columns: 80 }) as o.OutputPolicy;
@@ -159,4 +160,13 @@ test("conformance over every command: human output fits 80 columns, color on/off
     expect(json.out).not.toContain("\x1b");
     expect(JSON.parse(json.out)).toHaveProperty("questions");
   } finally { fake.stop(); }
+});
+
+test("#81: an answer and a failure in the same millisecond keep the warning", () => {
+  const at = "2026-11-28T10:00:00.000Z", health = { lastAnsweredAt: at, lastFailure: { at, reason: "http", httpCause: "status_503" as const } };
+  const text = o.shadowReportText({ questions: [{ questionId: "q", decisions: 2, abstained: { http: 1 }, labelled: 0, agreement: null, ...health }],
+    policies: [{ policyId: "p", routes: 2, byReason: { ok: 1, http: 1 }, fallbackApplied: 1, pinned: 0, labelled: 0, outcomes: {}, ...health }] }, "/d", { color: false, width: 100 } as never, s.NOW);
+  for (const name of ["question q", "policy p"]) expect(text).toContain(`${name}: answered and failed at the same time, http (status_503) 2h ago`);
+  expect(text).toContain("adec providers --check");
+  expect(text).not.toContain("after the last failure");
 });

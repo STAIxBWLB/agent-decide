@@ -162,10 +162,12 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     name: "providers", group: "registry",
-    usage: "providers [--json]",
-    summary: "list configured providers",
-    options: json, flags: JSON_FLAG, examples: [],
-    details: "Keys are never shown.",
+    usage: "providers [--check] [--json]",
+    summary: "list configured providers, or test that each one answers",
+    options: { "--check": "flag", ...json },
+    flags: { "--check": "ask every provider one synthetic question", ...JSON_FLAG },
+    examples: ["adec providers --check"],
+    details: "Keys are never shown. --check writes no shadow row and exits 1 when a provider fails.",
   },
   {
     name: "models", group: "registry",

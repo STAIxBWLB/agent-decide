@@ -46,7 +46,7 @@ export async function askLogits(provider: ProviderConfig, key: string | undefine
     mass[id]! += p;
     total += p;
   }
-  if (total <= 0) throw new ProviderError("malformed", provider.name, "no option label among the top tokens");
+  if (total <= 0) throw new ProviderError("malformed", provider.name, "no option label among the first token's candidates; a model that reasons before it answers cannot be used here");
   const probabilities: Record<string, number> = {};
   for (const id of Object.keys(mass)) probabilities[id] = mass[id]! / total;
   return { probabilities, labelMass: Math.min(1, total) };

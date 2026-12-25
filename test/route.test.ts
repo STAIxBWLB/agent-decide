@@ -156,7 +156,7 @@ test("route records take route outcome words and feed the per-policy report", as
     expect(oldShape).not.toHaveProperty("currentEffort");
     await expect(labelOutcome(shadow, r.id, "accepted")).rejects.toThrow(UsageError);
     await labelOutcome(shadow, r.id, "completed");
-    expect(await routeReport(shadow)).toEqual([{ policyId: "test.chat", routes: 1, byReason: { ok: 1 }, fallbackApplied: 0, pinned: 0, labelled: 1, outcomes: { completed: 1 } }]);
+    expect(await routeReport(shadow)).toEqual([{ policyId: "test.chat", routes: 1, byReason: { ok: 1 }, fallbackApplied: 0, pinned: 0, labelled: 1, outcomes: { completed: 1 }, lastAnsweredAt: expect.any(String), lastFailure: null }]);
   } finally { fake.stop(); }
 });
 

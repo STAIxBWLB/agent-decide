@@ -4,9 +4,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 import * as fs from "node:fs/promises";
 import { EXIT, main } from "../src/cli.ts";
+import { readKey } from "../src/config.ts";
+import { UsageError } from "../src/contract.ts";
+import { checkConnection } from "../src/provider-check.ts";
 import { readRecords } from "../src/shadow.ts";
 import { COMMANDS } from "../src/commands-table.ts";
-import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
+import { fakeServer, provider, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
 const KEY = "SENTINEL-KEY-7f3a";
 
@@ -339,4 +342,81 @@ test("#39: idle exit requires a socket and a positive integer within the timer r
     expect(await main(["mcp", "--listen", "/unused.sock", "--idle-exit-ms", value], s.io)).toBe(EXIT.usage);
     expect(s.err.at(-1)).toContain("--idle-exit-ms");
   }
+});
+
+test("#81: a key file that fails while reading is one provider's failure", async () => {
+  const good = fakeServer(() => systemOneAnswer({ one: 0.9, two: 0.1 }));
+  const keyFile = join(tempDir(), "key.txt");
+  writeFileSync(keyFile, KEY);
+  const handle = await fs.open(keyFile), read = spyOn(Object.getPrototypeOf(handle), "read").mockImplementation(async () => { throw Object.assign(new Error("EIO"), { code: "EIO" }); });
+  try {
+    const [broken, healthy] = await Promise.all([checkConnection(provider(good.url, { keyFile })), checkConnection(provider(good.url))]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(broken).toMatchObject({ ok: false, reason: "key_file", latencyMs: null, error: expect.stringContaining("(EIO)") });
+    expect(healthy).toMatchObject({ ok: true, reason: "ok" });
+    // Elsewhere it stays an I/O error: adec serve answers 500 and logs it, not 400.
+    const elsewhere = await readKey(provider(good.url, { keyFile })).catch((e: unknown) => e);
+    expect(elsewhere).toBeInstanceOf(Error);
+    expect(elsewhere).not.toBeInstanceOf(UsageError);
+  } finally { read.mockRestore(); await handle.close(); good.stop(); }
+});
+
+test("#81: the report follows a question from failure to recovery to the next failure", async () => {
+  let up = false;
+  const fake = fakeServer(() => (up ? systemOneAnswer({ implement: 0.8, review: 0.1, plan: 0.1 }) : new Response("", { status: 503 })));
+  try {
+    const s = setup(fake.url);
+    const step = async (healthy: boolean) => {
+      up = healthy;
+      await Bun.sleep(2); // the next row gets a later millisecond
+      await main(["ask", "--question", s.q, "--state", "x", "--json"], s.io);
+      expect(await main(["shadow", "report"], s.io)).toBe(EXIT.ok);
+      const text = s.out.at(-1)!.replace(/\s+/g, " ");
+      expect(await main(["shadow", "report", "--json"], s.io)).toBe(EXIT.ok);
+      const { lastAnsweredAt, lastFailure } = JSON.parse(s.out.at(-1)!).questions[0] as { lastAnsweredAt: string | null; lastFailure: { at: string; httpCause: string } };
+      const rows = await readRecords(join(s.home, "shadow"));
+      return { text, lastAnsweredAt, lastFailure, at: rows.at(-1)!.at };
+    };
+    const first = await step(false);
+    expect(first.lastFailure).toEqual({ at: first.at, reason: "http", httpCause: "status_503" } as never);
+    expect(first.lastAnsweredAt).toBeNull();
+    expect(first.text).toContain("never answered");
+    expect(first.text).toContain("adec providers --check");
+    const second = await step(true);
+    expect(second).toMatchObject({ lastAnsweredAt: second.at, lastFailure: { at: first.at } });
+    expect(second.text).toContain("after the last failure");
+    expect(second.text).not.toContain("adec providers --check");
+    const third = await step(false);
+    expect(third).toMatchObject({ lastAnsweredAt: second.at, lastFailure: { at: third.at } });
+    expect(third.text).toContain("last call failed");
+    expect(third.text).toContain("adec providers --check");
+  } finally { fake.stop(); }
+});
+
+test("#81: providers --check asks every provider one synthetic question, logs nothing and shows no key", async () => {
+  const good = fakeServer(() => systemOneAnswer({ one: 0.9, two: 0.1 })), bad = fakeServer(() => new Response(`denied for ${KEY}`, { status: 401 }));
+  try {
+    const s = setup(good.url);
+    const config = join(s.home, "config.json"), entry = { kind: "systemone", model: "fake-1.0", onPrem: true };
+    const write = (providers: Record<string, object>) => writeFileSync(config, JSON.stringify({ providers, default: "good" }));
+    const keyFile = join(s.home, "key.txt");
+    // The smallest valid state limit must not fail a healthy provider.
+    write({ good: { ...entry, endpoint: good.url, keyFile, maxStateChars: 1 } });
+    expect(await main(["providers", "--check"], s.io)).toBe(EXIT.ok);
+    expect(s.out.at(-1)).toContain("good: answered in ");
+    write({ nokey: { ...entry, endpoint: good.url, keyFile: join(s.home, "missing.txt") }, bad: { ...entry, endpoint: bad.url, keyFile }, good: { ...entry, endpoint: good.url, keyFile } });
+    expect(await main(["providers", "--check", "--json"], s.io)).toBe(EXIT.error);
+    const checks = Object.fromEntries((JSON.parse(s.out.at(-1)!) as { name: string; check: object }[]).map(p => [p.name, p.check]));
+    expect(checks.good).toEqual({ ok: true, reason: "ok", latencyMs: expect.any(Number) });
+    expect(checks.bad).toMatchObject({ ok: false, reason: "http", error: expect.stringContaining("HTTP 401") });
+    expect(checks.nokey).toMatchObject({ ok: false, reason: "key_file", latencyMs: null });
+    expect(await main(["providers", "--check"], s.io)).toBe(EXIT.error);
+    expect(good.seen).toHaveLength(3);
+    const seen = bad.seen.length;
+    expect(await main(["providers", "--json"], s.io)).toBe(EXIT.ok);
+    expect(JSON.parse(s.out.at(-1)!)[0]).not.toHaveProperty("check");
+    expect(bad.seen).toHaveLength(seen);
+    expect(existsSync(join(s.home, "shadow"))).toBe(false);
+    for (const text of [...s.out, ...s.err]) expect(text).not.toContain(KEY);
+  } finally { good.stop(); bad.stop(); }
 });

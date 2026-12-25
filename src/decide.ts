@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { findFit, parseFit, temper, type Fit } from "./calibrate.ts";
 import { checkProvider, readKey, type ProviderConfig } from "./config.ts";
 import { parseMinMargin, parseQuestion, parseTags, topTwo, unknownFields, UsageError, type AskRequest, type Decision, type ProviderAnswer, type Question, type Reason } from "./contract.ts";
-import { ProviderError } from "./providers/http.ts";
+import { ProviderError, type HttpCause } from "./providers/http.ts";
 import { askLogits } from "./providers/logits.ts";
 import { askSystemOne } from "./providers/systemone.ts";
 import { appendDecision } from "./shadow.ts";
@@ -69,6 +69,14 @@ function checkAnswer(provider: ProviderConfig, question: Question, answer: Provi
  * The question and request are validated here (UsageError), so library callers get the CLI's rules.
  */
 export async function decide(request: AskRequest, provider: ProviderConfig, options: DecideOptions): Promise<Decision & { error?: string }> {
+  return (await decideWithCause(request, provider, options)).decision;
+}
+
+/**
+ * decide() plus the HTTP cause for the shadow log. Internal: the cause stays out of the answer, because known
+ * consumers refuse unknown fields there (#81).
+ */
+export async function decideWithCause(request: AskRequest, provider: ProviderConfig, options: DecideOptions): Promise<{ decision: Decision & { error?: string }; httpCause?: HttpCause }> {
   const { question, state, minMargin: asked, current, tags, pii } = parseAskRequest(request);
   provider = checkProvider(provider);
   checkOptions(options);
@@ -79,7 +87,7 @@ export async function decide(request: AskRequest, provider: ProviderConfig, opti
   const abstainAll = asked === undefined && fit?.minMargin === null;
   const id = randomBytes(16).toString("hex");
   const started = performance.now();
-  let answer: ProviderAnswer | undefined, reason: Reason = "ok", error: string | undefined;
+  let answer: ProviderAnswer | undefined, reason: Reason = "ok", error: string | undefined, httpCause: HttpCause | undefined;
 
   if (state.length > provider.maxStateChars) reason = "state_too_long";
   // PII never reaches an off-prem provider: the request is not built and the key is not read.
@@ -92,6 +100,7 @@ export async function decide(request: AskRequest, provider: ProviderConfig, opti
       if (!(e instanceof ProviderError)) throw e;
       reason = e.reason;
       error = e.message;
+      httpCause = e.httpCause;
     }
   }
 
@@ -111,6 +120,6 @@ export async function decide(request: AskRequest, provider: ProviderConfig, opti
     ...(fit ? { calibration: { questionId: fit.questionId, method: fit.method, fittedAt: fit.fittedAt } } : {}),
     decider: { provider: provider.name, kind: provider.kind, model: provider.model, ...(provider.version === undefined ? {} : { version: provider.version }), latencyMs },
   };
-  if (options.shadowDir !== null) await appendDecision(options.shadowDir, question, decision, createHash("sha256").update(state).digest("hex"), { current, tags, pii });
-  return error === undefined ? decision : { ...decision, error };
+  if (options.shadowDir !== null) await appendDecision(options.shadowDir, question, decision, createHash("sha256").update(state).digest("hex"), { current, tags, pii, httpCause });
+  return { decision: error === undefined ? decision : { ...decision, error }, httpCause };
 }

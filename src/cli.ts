@@ -12,6 +12,7 @@ import { listenMcp, manifest, serveMcp } from "./mcp.ts";
 import { place } from "./place.ts";
 import { loadPolicy } from "./policy.ts";
 import { calibrateRouteOutcomes, evaluateRouteOutcomes, parseRouteOutcomeSet } from "./route-outcome.ts";
+import { checkConnection } from "./provider-check.ts";
 import { parseRouteRequest, route } from "./route.ts";
 import {
   askReport, calibrateReport, compareReport, errorText, evalReport, helpCommand, helpOverview, labelledText, manifestReportText, modelsReportText, outputPolicy, placementText, predictText, setupReportText,
@@ -367,9 +368,12 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
     case "providers": {
       noPositional(p);
       const config = await loadConfig(home);
-      const list = Object.values(config.providers).map(({ name, kind, model, onPrem, endpoint }) => ({ name, kind, model, onPrem, endpoint, default: name === config.default }));
+      const list = await Promise.all(Object.values(config.providers).map(async provider => {
+        const { name, kind, model, onPrem, endpoint } = provider;
+        return { name, kind, model, onPrem, endpoint, default: name === config.default, ...(p.flags.has("--check") ? { check: await checkConnection(provider) } : {}) };
+      }));
       show(list, () => providersReport(list, policy));
-      return EXIT.ok;
+      return list.some(entry => entry.check?.ok === false) ? EXIT.error : EXIT.ok;
     }
   }
   throw new UsageError(`unhandled command ${p.spec.name}`);

@@ -79,3 +79,13 @@ test("#57: complete JSON rejected by the projection counts as invalid, not torn"
   expect(records.at(-1)).toMatchObject({ type: "trailer", schema: SHADOW_EXPORT_SCHEMA, exported: 1, incomplete: true, tornLines: 0, invalidRows: 1 });
   expect(JSON.stringify(records)).not.toContain("secret canary");
 });
+
+test("#81: httpCause stays on disk and out of the v1 export", async () => {
+  const dir = shadowDir(tempDir());
+  mkdirSync(dir);
+  writeFileSync(join(dir, "2026-12.jsonl"), jsonl({ ...legacy, choice: null, abstain: true, reason: "http", httpCause: "status_503" }, { ...route, reason: "http", httpCause: "no_response" }));
+  const lines: unknown[] = [];
+  for await (const line of exportShadow(dir)) lines.push(line);
+  expect(lines.length).toBeGreaterThan(2);
+  expect(JSON.stringify(lines)).not.toContain("httpCause");
+});

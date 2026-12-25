@@ -63,6 +63,7 @@ function mask(text: string, v: Variant): string {
     .replace(/((?:latency|p50|p95|ms)\w*\\?"?:\s*)[\d.]+/gi, "$1<ms>").replace(/(latency \(ms\)\\*",\\*"value\\*":)[\d.]+/g, "$1<ms>").replace(/\b\d+(\.\d+)? ?ms\b/g, "<ms>");
 }
 
+const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 const hideState = (text: string) => text.replaceAll(STATE, "<state>").replaceAll(EVIDENCE, "<evidence>");
 
 async function run(v: Variant, args: string[]): Promise<Ran> {
@@ -71,10 +72,16 @@ async function run(v: Variant, args: string[]): Promise<Ran> {
   return { exit, stdout: mask(stdout, v), stderr: mask(stderr, v) };
 }
 
-/** Files under `dir`, except Bun's own transpiler cache (`@t@`), which only a JIT run writes and which is not adec output. */
+/** A SHA-256 per file under `dir` (contents hold instructions and option descriptions, which never go to output), except Bun's own transpiler cache (`@t@`), which only a JIT run writes and which is not adec output. */
 function tree(dir: string, v: Variant): Record<string, string> {
   const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => join(e.parentPath, e.name)).filter(f => !f.includes("/@t@/"));
-  return Object.fromEntries(files.map(f => [mask(relative(v.root, f), v), mask(readFileSync(f, "utf8"), v)] as const).sort(([a], [b]) => a < b ? -1 : 1));
+  return Object.fromEntries(files.map(f => [mask(relative(v.root, f), v), sha256(mask(readFileSync(f, "utf8"), v))] as const).sort(([a], [b]) => a < b ? -1 : 1));
+}
+
+/** A provider failure is a normal abstention or fallback, alike in both variants, so `ask` and `route` must return the fake's own pick. */
+function decided(call: string, text: string): void {
+  const pick = call.includes("ask") ? /"choice":\s*"implement"/ : /"alias":\s*"fast"/; // masked text is not JSON
+  if (!/"abstain":\s*false/.test(text) || !pick.test(text)) throw new Error(`${call} did not return the fake provider's pick`);
 }
 
 /** A minimal stdio MCP client; `cmd` is the full command so a registered entry can be tried as written. */
@@ -99,6 +106,7 @@ class Mcp {
   async tool(name: string, args: unknown) {
     const reply = await this.call("tools/call", { name, arguments: args });
     if (reply.result.isError) throw new Error(`${name} returned a tool error`);
+    if (name === "adec_ask" || name === "adec_route") decided(name, reply.result.content[0].text);
     return reply;
   }
   async start(): Promise<any> {
@@ -157,19 +165,18 @@ function residentMb(pid: number): number {
  * would report this script's size. The value for `true` is the floor. ru_maxrss is bytes on macOS and KiB on Linux.
  */
 const PEAK = `import os, sys
-null = os.open(os.devnull, os.O_RDWR)
+os.environ.pop("LC_CTYPE", None) # Python sets it under the C locale, and adec would then print Unicode markers
 pid = os.fork()
-if pid == 0:
-    for fd in (0, 1, 2): os.dup2(null, fd)
-    os.execvp(sys.argv[1], sys.argv[1:])
+if pid == 0: os.execvp(sys.argv[2], sys.argv[2:])
 _, status, usage = os.wait4(pid, 0)
-if status: sys.exit(f"wait status {status}")
-print(usage.ru_maxrss)`;
-function peakMb(v: Variant, cmd: string[]): number {
-  const out = Bun.spawnSync(["python3", "-I", "-c", PEAK, ...cmd], { cwd: v.cwd, env: v.env });
-  if (out.exitCode !== 0) throw new Error(`peak RSS sample failed: ${out.stderr}`);
-  return Number(out.stdout.toString()) / (process.platform === "darwin" ? 2 ** 20 : 2 ** 10);
+with open(sys.argv[1], "w") as f: f.write(str(usage.ru_maxrss))
+sys.exit(os.waitstatus_to_exitcode(status))`;
+function peak(v: Variant, cmd: string[]): { mb: number; ran: Ran } {
+  const file = join(STAGE, "peak");
+  const out = Bun.spawnSync(["python3", "-I", "-c", PEAK, file, ...cmd], { cwd: v.cwd, env: v.env });
+  return { mb: Number(readFileSync(file, "utf8")) / (process.platform === "darwin" ? 2 ** 20 : 2 ** 10), ran: ran(out, v) };
 }
+const ran = (r: { exitCode: number | null; stdout: Buffer; stderr: Buffer }, v: Variant): Ran => ({ exit: r.exitCode, stdout: mask(r.stdout.toString(), v), stderr: mask(r.stderr.toString(), v) });
 
 /** One hash over the measured source, so runs from a checkout and from a mirror without git can be matched. */
 function sourceSha256(): string {
@@ -211,6 +218,7 @@ try {
     const [a, b] = [await run(jit, args), await run(compiled, args)];
     const call = hideState(args.join(" "));
     if (a.exit !== (call === "nope" ? 2 : 0)) throw new Error(`${call} exited ${a.exit}`);
+    if (args[0] === "ask" || args[0] === "route") decided(args[0], a.stdout);
     checked[call] = a.exit;
     same(call, a, b);
   }
@@ -224,10 +232,11 @@ try {
     for (let i = -WARMUP; i < RUNS; i++) for (const v of i % 2 ? both : [compiled, jit]) {
       const from = performance.now();
       const r = Bun.spawnSync([...v.cmd, ...args], { cwd: v.cwd, env: v.env });
-      const wall = performance.now() - from, peak = peakMb(v, [...v.cmd, ...args]);
-      same(`${op} (timed, ${v.name})`, expected, { exit: r.exitCode, stdout: mask(r.stdout.toString(), v), stderr: mask(r.stderr.toString(), v) });
+      const wall = performance.now() - from, memory = peak(v, [...v.cmd, ...args]);
+      same(`${op} (timed, ${v.name})`, expected, ran(r, v));
+      same(`${op} (peak RSS, ${v.name})`, expected, memory.ran);
       if (i < 0) continue;
-      cells[v.name].wall.push(wall); cells[v.name].cpu.push(Number(r.resourceUsage.cpuTime.total) / 1000); cells[v.name].peak.push(peak);
+      cells[v.name].wall.push(wall); cells[v.name].cpu.push(Number(r.resourceUsage.cpuTime.total) / 1000); cells[v.name].peak.push(memory.mb);
     }
   }
   const mcp: Record<Name, Awaited<ReturnType<typeof session>>[]> = { jit: [], compiled: [] };
@@ -263,7 +272,7 @@ try {
   const commit = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: REPO }).stdout.toString().trim() || null;
   console.log(JSON.stringify({
     platform: `${process.platform} ${process.arch}`, kernel: release(), cpus: cpus().length, bun: { version: Bun.version, revision: Bun.revision }, commit, sourceSha256: sourceSha256(),
-    runs: RUNS, warmup: WARMUP, load: { ...load, after: loadavg().map(round) }, peakRssFloorMb: stats(Array.from({ length: 5 }, () => peakMb(jit, ["true"]))),
+    runs: RUNS, warmup: WARMUP, load: { ...load, after: loadavg().map(round) }, peakRssFloorMb: stats(Array.from({ length: 5 }, () => peak(jit, ["true"]).mb)),
     executable: { bytes: built.bytes, log: built.log }, timings,
     p50WallLowerPercent: { help: lower(t => t["--help"].wallMs.p50), models: lower(t => t.models.wallMs.p50), mcpStart: lower(t => t.mcp.startMs.p50) },
     equivalence: { exits: checked, filesWritten: Object.keys(written.compiled), differences }, probes,

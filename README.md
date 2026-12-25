@@ -60,7 +60,7 @@ For development from a checkout, run `bun install --frozen-lockfile` and then `b
 - `keyFile` holds only the key. It is sent as a bearer token and never printed, logged or written to the shadow log. Redirects are refused.
 - Plain `http` endpoints are accepted only for loopback or on-prem providers. Optional `timeoutMs` (default 4000) and `maxStateChars` (default 8000).
 - Optional `version` (pinned, no `latest`), `sha256` (local weights), and `adapterSha256` (local adapter). Both hashes use 64 lowercase hex digits. Provider name, kind, model, version, endpoint, both hashes and `prefill` together key a calibration fit.
-- Optional `prefill: true`, for `logits` only: the request ends with a started answer (`Answer:`) that the server continues. Set it for a model that reasons before it answers; without it such a model fails as `malformed`. The server must accept `continue_final_message`, as vLLM does. adec 0.5.0 and older refuse a config file with this field, so update every running adec first. Check the result with `adec providers --check`.
+- Optional `prefill: true`, for `logits` only: the request ends with a started answer (`Answer:`) that the server continues. Set it for a model that reasons before it answers; without it the first token usually holds no option label and the question fails as `malformed`, or it holds one with a `labelMass` near 0. The server must accept `continue_final_message`, as vLLM does. adec 0.5.0 and older refuse a config file with this field, so update every running adec first. Check the result with `adec providers --check`.
 
 ## Questions
 

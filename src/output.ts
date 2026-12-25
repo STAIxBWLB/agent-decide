@@ -203,7 +203,7 @@ export function calibrateReport(c: CalibrateView, rerun: string, policy: OutputP
   return done(r, policy);
 }
 
-export interface RouteView { id: string; policyId: string; alias: string | null; effort: string | null; reason: string; fallbackApplied: boolean; rules: readonly string[] }
+export interface RouteView { id: string; policyId: string; alias: string | null; effort: string | null; reason: string; fallbackApplied: boolean; rules: readonly string[]; error?: string }
 function routeOutcomeRows(value: RouteOutcomeEvaluation | RouteOutcomeCalibration): [string, string][] {
   return [
     ["status", value.status], ["rows", String(value.n)], ["eligible", String(value.eligible)],
@@ -226,6 +226,7 @@ export function routeOutcomeCalibrationText(value: RouteOutcomeCalibration, poli
 export function routeReportText(d: RouteView, policy: OutputPolicy): string {
   const r = report(policy);
   if (d.alias === null) r.bullet("warn", "no candidate: keep the current route"); else r.bullet("ok", `${d.alias} ${d.effort}`);
+  if (d.error) r.bullet("warn", d.error);
   r.section("Route").kv([["policy", d.policyId], ["reason", d.reason], ["fallback", d.fallbackApplied ? "yes" : "no"], ["rules", d.rules.join(", ") || "none"], ["id", d.id]]);
   r.section("Next").note("Record the outcome when the turn ends:").next(`adec shadow label ${d.id} completed`);
   return done(r, policy);

@@ -19,6 +19,7 @@ const families = (policy: o.OutputPolicy): [string, string][] => [
   ["calibrate-preview", o.calibrateReport({ fit: s.fit, saved: false }, "adec calibrate --question triage.json --set labelled.jsonl", policy)],
   ["calibrate-saved-no-margin", o.calibrateReport({ fit: { ...s.fit, minMargin: null }, saved: true }, "unused", policy)],
   ["route", o.routeReportText(s.route, policy)],
+  ["route-fallback", o.routeReportText({ ...s.route, reason: "http", fallbackApplied: true, error: "provider local: HTTP 503; check the endpoint, model name and key file, then run adec providers --check" }, policy)],
   ["route-no-candidate", o.routeReportText({ ...s.route, alias: null, effort: null, reason: "no_candidate" }, policy)],
   ["providers", o.providersReport(s.providers, policy)],
   ["providers-check", o.providersReport(s.checkedProviders, policy)],

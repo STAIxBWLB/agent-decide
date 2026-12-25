@@ -4,10 +4,12 @@
  * Usage: bun scripts/aot-measure.ts [--runs <n>] [--warmup <n>]   (JSON on stdout, progress on stderr)
  *        bun scripts/aot-measure.ts --check   (#72: equivalence only; exit 1 on any difference but the refused `setup console` calls)
  */
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { cpus, loadavg, release, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
+import pkg from "../package.json";
 import { fakeServer, question, systemOneAnswer } from "../test/fakes.ts";
 import { compileArgs } from "./compile-args.ts";
 
@@ -163,6 +165,74 @@ async function session(v: Variant) {
   return { startMs, idleRssMb, calls, list: mask(JSON.stringify(list), v) };
 }
 
+/** Every tool in a home without config.json. The provider tools must report an error; two servers that both decided would compare as equal. */
+async function unconfiguredSession(v: Variant): Promise<Record<string, string>> {
+  const mcp = new Mcp([...v.cmd, "mcp"], v);
+  const results: Record<string, string> = { list: mask(JSON.stringify(await mcp.start()), v) };
+  for (const [name, args] of TOOL_CALLS) {
+    const reply = await mcp.call("tools/call", { name, arguments: args("0".repeat(32)) });
+    if (["adec_models", "adec_ask", "adec_route"].includes(name) && !(reply.result.isError && reply.result.content[0].text.startsWith("configuration:"))) throw new Error(`${name} without a configuration did not return a configuration error`);
+    results[name] = mask(JSON.stringify(reply), v);
+  }
+  await mcp.stop();
+  return results;
+}
+
+/** `adec serve`: start, health, one decision, one route, SIGHUP reload, SIGINT. */
+async function httpSession(v: Variant): Promise<Record<string, unknown>> {
+  const p = Bun.spawn([...v.cmd, "serve", "--port", "0"], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+  try {
+    const out = lines(p.stdout), err = lines(p.stderr);
+    const listening = String((await out.next()).value), url = /listening on (http:\/\/127\.0\.0\.1:\d+) /.exec(listening)?.[1];
+    if (!url) throw new Error(`adec serve did not start: ${listening}`);
+    const ask = async (path: string, body?: unknown) => {
+      const r = await fetch(url + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const text = mask(await r.text(), v);
+      if (r.status !== 200) throw new Error(`adec serve answered ${path} with ${r.status}: ${text}`);
+      return text;
+    };
+    const { questionId, instructions, options } = question;
+    const health = await ask("/v1/health");
+    const decision = await ask("/v1/systemone", { state: STATE, questions: { decision: { type: "choice", instructions, criteria: Object.fromEntries(options.map(o => [o.id, "description" in o ? o.description : null])) } }, adec: { questionId } });
+    decided("ask", decision);
+    const routed = await ask("/v1/route", routeRequest);
+    decided("route", routed);
+    p.kill("SIGHUP");
+    const reload = String((await err.next()).value);
+    if (!reload.includes("reloaded")) throw new Error(`adec serve did not reload: ${reload}`);
+    p.kill("SIGINT");
+    const exit = await p.exited;
+    if (exit !== 0) throw new Error(`adec serve exited ${exit} on SIGINT`);
+    return { listening: listening.replace(url, "<url>").replace(`pid ${p.pid}`, "pid <pid>"), health, decision, routed, reload, exit };
+  } finally { if (p.exitCode === null) p.kill(); }
+}
+
+/** `adec mcp --listen`: one session over the socket, then the idle exit, which removes the socket. */
+async function socketSession(v: Variant): Promise<Record<string, unknown>> {
+  const socket = join(v.root, "s");
+  const p = Bun.spawn([...v.cmd, "mcp", "--listen", socket, "--idle-exit-ms", "1500"], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+  try {
+    for (let i = 0; i < 200 && !existsSync(socket) && p.exitCode === null; i++) await Bun.sleep(10);
+    if (!existsSync(socket)) throw new Error("adec mcp --listen did not create its socket");
+    const call = (id: number, name: string, args: unknown) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+    const client = createConnection(socket);
+    client.end([
+      { v: 1, tool: "adec", version: pkg.version, cwd: v.cwd, env: { ADEC_HOME: v.env.ADEC_HOME, HOME: v.env.HOME }, pid: process.pid },
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {} } },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      call(2, "adec_models", {}), call(3, "adec_ask", { question, state: STATE }),
+    ].map(m => JSON.stringify(m) + "\n").join(""));
+    const chunks: Buffer[] = [];
+    for await (const chunk of client) chunks.push(chunk as Buffer);
+    const replies = Buffer.concat(chunks).toString().trim().split("\n").map(line => JSON.parse(line)).sort((a, b) => a.id - b.id);
+    if (replies.length !== 3) throw new Error(`the socket session returned ${replies.length} replies, not 3`);
+    decided("ask", replies[2].result.content[0].text);
+    const [exit, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    if (exit !== 0 || existsSync(socket)) throw new Error(`adec mcp --listen exited ${exit}; socket left behind: ${existsSync(socket)}`);
+    return { replies: mask(JSON.stringify(replies), v), stdout, stderr: mask(stderr, v), exit };
+  } finally { if (p.exitCode === null) p.kill(); }
+}
+
 function residentMb(pid: number): number {
   const kb = process.platform === "linux" ? /VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] : Bun.spawnSync(["ps", "-o", "rss=", "-p", String(pid)]).stdout.toString().trim();
   if (!kb) throw new Error(`no resident size for pid ${pid}`);
@@ -235,15 +305,24 @@ try {
     checked["ADEC_HOME in .env: models --json"] = a.exit;
     same("ADEC_HOME in .env: models --json", a, b);
   }
-  // Unconfigured first: the same calls with a home that has no config.json.
-  const bare = (v: Variant): Variant => ({ ...v, env: { ...v.env, ADEC_HOME: join(v.root, "bare") } });
-  for (const [args, exit] of [[["--version"], 0], [["--help"], 0], [["models"], 2], [["providers", "--json"], 2], [["manifest", "--json"], 0], [["ask", "--question", "question.json", "--state", STATE], 2]] as const) {
+  // A receipt is named by the hash of the config path, and each variant has its own root.
+  const files = (v: Variant) => Object.keys(tree(v.root, v)).map(f => f.replace(/entry-[0-9a-f]{64}/, "entry-<sha256>"));
+  // Unconfigured first: the same calls with a home that has no config.json, and a user home of its own.
+  const bareDir = (v: Variant) => join(v.root, "bare");
+  const bare = (v: Variant): Variant => ({ ...v, env: { ...v.env, HOME: join(bareDir(v), "home"), ADEC_HOME: join(bareDir(v), "adec") } });
+  for (const v of both) mkdirSync(join(bareDir(v), "home", ".codex"), { recursive: true });
+  for (const [args, exit] of [[["--version"], 0], [["--help"], 0], [["models"], 2], [["providers", "--json"], 2], [["manifest", "--json"], 0], [["ask", "--question", "question.json", "--state", STATE], 2], [["route", "--request", "request.json", "--json"], 2],
+    ...["claude", "codex"].flatMap(host => [[], ["--apply"], ["--undo"]].map(flags => [["setup", host, ...flags, "--json"], 0] as const))] as const) {
     const [a, b] = [await run(bare(jit), [...args]), await run(bare(compiled), [...args])];
     const call = `unconfigured ${hideState(args.join(" "))}`;
     if (a.exit !== exit) throw new Error(`${call} exited ${a.exit}: ${a.stdout}${a.stderr}`);
     checked[call] = a.exit;
     same(call, a, b);
+    if (call.includes("--apply")) same(`${call} (files)`, files(jit), files(compiled));
   }
+  same("unconfigured mcp", await unconfiguredSession(bare(jit)), await unconfiguredSession(bare(compiled)));
+  same("unconfigured (files left)", files(jit), files(compiled));
+  for (const v of both) rmSync(bareDir(v), { recursive: true }); // its receipts name each program, so contents differ by design
   for (const args of [["--version"], ["--help"], ["models"], ["models", "--json"], ["providers", "--json"], ["manifest", "--json"], ["nope"],
     ["ask", "--question", "question.json", "--state", STATE, "--json"], ["route", "--request", "request.json", "--json"], ["shadow", "report", "--json"]]) {
     const [a, b] = [await run(jit, args), await run(compiled, args)];
@@ -277,6 +356,12 @@ try {
     same("mcp", { list: pair.jit.list }, { list: pair.compiled.list });
     for (const [name] of TOOL_CALLS) same(`mcp ${name}`, { result: pair.jit.calls[name]!.result }, { result: pair.compiled.calls[name]!.result });
     if (i >= 0) for (const v of both) mcp[v.name].push(pair[v.name]);
+  }
+  log("listeners");
+  for (const [call, session] of [["serve", httpSession], ["mcp --listen", socketSession]] as const) {
+    const [a, b] = await Promise.all([session(jit), session(compiled)]);
+    checked[call] = a.exit as number;
+    same(call, a, b);
   }
   const written = { jit: tree(jit.root, jit), compiled: tree(compiled.root, compiled) };
   same("files written", written.jit, written.compiled);
@@ -314,8 +399,6 @@ try {
     rest.push({ claude: mask(JSON.stringify(written.claude), v), codex: mask(JSON.stringify(written.codex), v) });
   }
   same("host files apart from the command", rest[0]!, rest[1]!);
-  // A receipt is named by the hash of the config path, and each variant has its own root.
-  const files = (v: Variant) => Object.keys(tree(v.root, v)).map(f => f.replace(/entry-[0-9a-f]{64}/, "entry-<sha256>"));
   same("files written by setup", files(jit), files(compiled));
   // Undo reads the receipts back: every file returns to its bytes from before the registration.
   for (const host of ["claude", "codex"]) same(`setup ${host} --undo`, ...await pairOf(["setup", host, "--undo", "--json"]));

@@ -83,6 +83,7 @@ test("AC3: compiled setup console refuses preview and apply without writing, and
   expect(s.setup(jit, "console", "--apply")).toMatchObject({ code: 0, item: { change: "add" } });
   const registered = readFileSync(s.manifest, "utf8");
   refuses();
+  expect(s.run([exe], "setup", "console", "--apply").out).not.toContain("--undo"); // it would remove the JIT registration
   expect(readFileSync(s.manifest, "utf8")).toBe(registered);
   expect(s.setup([exe], "console", "--undo")).toMatchObject({ code: 0, item: { change: "removed" } });
   expect(existsSync(s.manifest)).toBe(false);

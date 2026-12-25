@@ -292,7 +292,8 @@ export function setupReportText(s: SetupView, policy: OutputPolicy): string {
   if (s.mode === "preview" && s.items.some(i => ["add", "replace", "remove"].includes(i.change))) {
     r.section("Next").note("Nothing was written. Apply it with:").next(`adec setup ${s.target} --apply`);
   }
-  if (s.mode === "apply") r.note(`Receipts in ${s.receiptDir}; undo with adec setup ${s.target} --undo.`);
+  // A refused apply wrote nothing, and its undo would remove an earlier registration.
+  if (s.mode === "apply" && s.items.some(i => i.change !== "refused")) r.note(`Receipts in ${s.receiptDir}; undo with adec setup ${s.target} --undo.`);
   return done(r, policy);
 }
 

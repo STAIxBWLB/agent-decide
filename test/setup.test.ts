@@ -61,6 +61,7 @@ test("setup reports suite ownership in preview and apply without changing files"
     expect(JSON.parse(json.out).items[0]).toMatchObject({ change: "refused", code: "suite-managed" });
     const human = await cli(suiteEnv, ["setup", "claude", ...flags]);
     expect(human.out).toContain("suite-managed");
+    expect(human.out).not.toContain("--undo"); // nothing was written, so there is nothing to undo
   }
   expect(snapshot(base)).toEqual(before);
 });

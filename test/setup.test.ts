@@ -150,10 +150,15 @@ test("AC2: --apply writes receipted entries for each host; --undo restores the p
   expect(JSON.parse((await cli(env, ["setup", "claude", "--undo", "--json"])).out).items[0]).toMatchObject({ change: "unchanged", code: "no-receipt" });
 });
 
-test("the apply footer offers undo only for the targets that apply changed", async () => {
+test("setup suggests commands with the root they need, and undo only for the targets that apply changed", async () => {
   const { env } = sandbox();
   const root = join(env.HOME, "ws");
   mkdirSync(root);
+  const preview = async (...args: string[]) => (await cli(env, ["setup", ...args])).out;
+  expect(await preview("claude")).toMatch(/adec setup claude --apply$/m);
+  expect(await preview("agy", "--root", root)).toContain("adec setup agy --apply --root <dir>");
+  expect(await preview("all", "--root", root)).toContain("adec setup all --apply --root <dir>");
+  expect(await preview("all")).toMatch(/adec setup all --apply$/m); // agy is skipped without a root
   const footer = async (...args: string[]) => (await cli(env, ["setup", ...args, "--apply"])).out.replace(/\s+/g, " ");
   expect(await footer("claude")).toContain("undo with adec setup claude --undo.");
   expect(await footer("claude")).not.toContain("--undo"); // unchanged: undo would remove the registration above

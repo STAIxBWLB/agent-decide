@@ -42,13 +42,13 @@ registerConsoleConformance(plugin as unknown as ConsolePlugin, { home: tempDir()
 const FEATURES = ["inbox.form", "inbox.result", "action.meta", "principal"];
 const open = (dir = HOME, features: string[] | undefined = FEATURES) => createConsolePlugin(dir).open({ home: tempDir(), log: () => {}, ...(features ? { features } : {}) });
 
-test("#83: the metric bars use the fit that the Models rows show, not a newer one that does not apply", async () => {
+test("#83: the metric bars use the fit that the Models rows show, not a newer one that does not apply or a removed provider's", async () => {
   const dir = home(), file = join(dir, "calibration", "fits.jsonl"), fit = JSON.parse(readFileSync(file, "utf8"));
   const newer = { ...fit, model: "fake-2.0", fittedAt: "2026-11-21T00:00:00.000Z" }, orphan = { ...fit, provider: "gone" };
   writeFileSync(file, [fit, newer, orphan].map(f => JSON.stringify(f)).join("\n") + "\n");
   const models: any = await (await open(dir)).snapshot({ after: 0, panel: "models" });
   expect(models.models[0].fits[0]).toMatchObject({ status: "fitted", fittedAt: fit.fittedAt });
-  expect(models.metrics.map((m: any) => [m.provider, m.fittedAt])).toEqual([["fake", fit.fittedAt], ["gone", fit.fittedAt]]);
+  expect(models.metrics.map((m: any) => [m.provider, m.fittedAt])).toEqual([["fake", fit.fittedAt]]);
 });
 
 test("AC1: Models and Shadow snapshots are content-free and fit the table bounds", async () => {

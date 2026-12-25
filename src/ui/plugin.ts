@@ -46,14 +46,14 @@ function labelChoices(r: { kind: string; options?: string[]; choice?: string | n
   return [...(r.choice ? [r.choice] : []), ...OUTCOME_WORDS];
 }
 
-/** Per (provider, questionId), the fit the Models rows show: the newest that applies, or else the newest (#83). */
+/** Per configured provider and question, the fit the Models rows show: the newest that applies, or else the newest (#83). */
 function shownFits(config: Config, fits: readonly Fit[]): Fit[] {
   const by = new Map<string, Fit>();
   for (const f of fits) by.set(`${f.provider}\0${f.questionId}`, f);
   const providers = Object.values(config.providers);
-  return [...by.values()].map(f => {
+  return [...by.values()].flatMap(f => {
     const provider = providers.find(p => p.name === f.provider);
-    return (provider && findFit(fits, f.questionId, provider)) ?? f;
+    return provider ? [findFit(fits, f.questionId, provider) ?? f] : [];
   });
 }
 

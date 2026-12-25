@@ -89,13 +89,16 @@ function decided(call: string, text: string): void {
   if (!/"abstain":\s*false/.test(text) || !pick.test(text)) throw new Error(`${call} did not return the fake provider's pick`);
 }
 
+/** Killed with SIGKILL at the deadline: adec exits 0 on SIGTERM, so the default signal would pass a build that never stopped by itself. */
+const DEADLINE = { timeout: 30_000, killSignal: "SIGKILL" } as const;
+
 /** A minimal stdio MCP client; `cmd` is the full command so a registered entry can be tried as written. */
 class Mcp {
   readonly proc;
   private readonly lines: AsyncIterator<string>;
   private id = 0;
   constructor(cmd: string[], v: Variant) {
-    this.proc = Bun.spawn(cmd, { cwd: v.cwd, env: v.env, stdin: "pipe", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+    this.proc = Bun.spawn(cmd, { cwd: v.cwd, env: v.env, stdin: "pipe", stdout: "pipe", stderr: "pipe", ...DEADLINE });
     this.lines = lines(this.proc.stdout);
   }
   async call(method: string, params: unknown = {}): Promise<any> {
@@ -180,7 +183,7 @@ async function unconfiguredSession(v: Variant): Promise<Record<string, string>> 
 
 /** `adec serve`: start, health, one decision, one route, SIGHUP reload, SIGINT. */
 async function httpSession(v: Variant): Promise<Record<string, unknown>> {
-  const p = Bun.spawn([...v.cmd, "serve", "--port", "0"], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+  const p = Bun.spawn([...v.cmd, "serve", "--port", "0"], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", ...DEADLINE });
   try {
     const out = lines(p.stdout), err = lines(p.stderr);
     const listening = String((await out.next()).value), url = /listening on (http:\/\/127\.0\.0\.1:\d+) /.exec(listening)?.[1];
@@ -210,7 +213,7 @@ async function httpSession(v: Variant): Promise<Record<string, unknown>> {
 /** `adec mcp --listen`: one session over the socket, then the idle exit, which removes the socket. */
 async function socketSession(v: Variant): Promise<Record<string, unknown>> {
   const socket = join(v.root, "s");
-  const p = Bun.spawn([...v.cmd, "mcp", "--listen", socket, "--idle-exit-ms", "1500"], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+  const p = Bun.spawn([...v.cmd, "mcp", "--listen", socket, "--idle-exit-ms", "1500"], { cwd: v.cwd, env: v.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", ...DEADLINE });
   try {
     for (let i = 0; i < 200 && !existsSync(socket) && p.exitCode === null; i++) await Bun.sleep(10);
     if (!existsSync(socket)) throw new Error("adec mcp --listen did not create its socket");

@@ -57,7 +57,7 @@ export function parseSetupOptions(raw: unknown): Required<Pick<SetupOptions, "ta
 }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
-const SRC = dirname(new URL(import.meta.url).pathname);
+const SRC = import.meta.dir; // a file path; URL.pathname would keep escapes such as %20
 /** The plugin module the console loads, and the bootstrap a host runs. */
 export const PLUGIN_MODULE = join(SRC, "ui", "plugin.ts");
 const BIN = join(SRC, "..", "bin", "adec.js");

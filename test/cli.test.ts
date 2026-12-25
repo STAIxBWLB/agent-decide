@@ -265,6 +265,12 @@ test("#72 AC4: --version prints the package version and takes no arguments", asy
   }
 });
 
+test("#77: setup help states what a compiled adec accepts for the console", async () => {
+  const s = setup("http://127.0.0.1:9");
+  await main(["help", "setup"], s.io);
+  expect(s.out.join("\n").replace(/\s+/g, " ")).toContain("it needs the npm package, and a compiled adec accepts only --undo for it");
+});
+
 test("#14 T2 usage errors: message, then Usage and the help pointer on their own lines", async () => {
   const s = setup("http://127.0.0.1:9");
   expect(await main(["ask", "--question"], s.io)).toBe(EXIT.usage);

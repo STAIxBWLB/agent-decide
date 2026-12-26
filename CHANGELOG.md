@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-26
+
 - `adec shadow report` and the console now show how many labelled choices contribute to agreement. The library, JSON and MCP reports also separate option labels from other outcomes and count comparisons with a current choice, Korean tags and ambiguous labels (#88).
 - `adec eval compare --fallback-to-a` adds a descriptive summary of gains, losses and coverage when B keeps A's choice on abstention. The library option is `fallbackToA: true`. The original comparison and paired tests are unchanged (#89).
 

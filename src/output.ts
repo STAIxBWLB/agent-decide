@@ -4,6 +4,7 @@ import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolve
 import type { RouteOutcomeCalibration, RouteOutcomeEvaluation } from "./route-outcome.ts";
 import type { PlacementDecision } from "./place.ts";
 import type { PlacementReport, ProviderHealth } from "./shadow.ts";
+import type { CompareReport } from "./eval.ts";
 import type { manifest } from "./mcp.ts";
 
 export const TOOL = "adec";
@@ -167,12 +168,7 @@ export function evalReport(e: EvalView, policy: OutputPolicy): string {
   return done(r, policy);
 }
 
-export interface CompareView {
-  n: number; bothCorrect: number; aOnly: number; bOnly: number; bothWrong: number; accuracyA: number | null; accuracyB: number | null; diff: number | null;
-  mcnemarP: number; agreement: number | null; bootstrap: { seed: number; resamples: number; lo: number | null; hi: number | null };
-  slices: Record<string, { n: number; accuracyA: number | null; accuracyB: number | null; diff: number | null }>;
-}
-export function compareReport(c: CompareView, policy: OutputPolicy): string {
+export function compareReport(c: CompareReport, policy: OutputPolicy): string {
   const r = report(policy).header("adec", "eval compare", `${c.n} paired rows`);
   r.section("Paired counts").kv([["both correct", String(c.bothCorrect)], ["A only", String(c.aOnly)], ["B only", String(c.bOnly)], ["both wrong", String(c.bothWrong)]]);
   r.section("Accuracy").kv([["A", fmt(c.accuracyA)], ["B", fmt(c.accuracyB)], ["diff (B - A)", fmt(c.diff)], ["McNemar p", fmt(c.mcnemarP, 6)], ["agreement", fmt(c.agreement)]]);
@@ -180,6 +176,22 @@ export function compareReport(c: CompareView, policy: OutputPolicy): string {
   const tags = Object.entries(c.slices);
   if (tags.length) r.section("Slices", String(tags.length)).table(["tag", "n", "accuracy A", "accuracy B", "diff"],
     tags.map(([t, s]) => [t, String(s.n), fmt(s.accuracyA), fmt(s.accuracyB), fmt(s.diff)]), 4, { columnCaps: [24, null, null, null, null], clip: true });
+  const f = c.fallbackToA;
+  if (f) {
+    r.section("Fallback to A", "descriptive")
+      .note("Keep A when B abstains. The paired tests above compare A and B alone.")
+      .kv([["eligible", `${f.eligible} of ${f.total} (${f.excluded} excluded)`],
+        ["B answers", String(f.candidateAnswered)], ["B abstentions", words(f.candidateAbstained)],
+        ["both abstained", String(f.bothAbstained)], ["missing option sets", String(f.missingOptionSets)],
+        ["B coverage", fmt(f.candidateCoverage)], ["final coverage", fmt(f.composedCoverage)],
+        ["A correct", String(f.baselineCorrect)], ["final correct", String(f.composedCorrect)],
+        ["gains", String(f.gains)], ["losses", String(f.losses)], ["net (final - A)", fmt(f.netCorrectFraction)]]);
+    const groups = Object.entries(f.slices);
+    if (groups.length) r.section("Fallback by tag", String(groups.length))
+      .table(["tag", "eligible", "B cov.", "final cov.", "gains", "losses", "net"],
+        groups.map(([tag, s]) => [tag, String(s.eligible), fmt(s.candidateCoverage), fmt(s.composedCoverage),
+          String(s.gains), String(s.losses), fmt(s.netCorrectFraction)]), 0, { clip: true });
+  }
   return done(r, policy);
 }
 

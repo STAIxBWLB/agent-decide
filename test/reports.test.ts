@@ -16,6 +16,7 @@ const families = (policy: o.OutputPolicy): [string, string][] => [
   ["ask-abstained", o.askReport(s.abstained as never, { labels }, policy, s.NOW)],
   ["eval", o.evalReport(s.evaluation, policy)],
   ["eval-compare", o.compareReport(s.compare, policy)],
+  ["eval-compare-fallback", o.compareReport(s.compareFallback, policy)],
   ["calibrate-preview", o.calibrateReport({ fit: s.fit, saved: false }, "adec calibrate --question triage.json --set labelled.jsonl", policy)],
   ["calibrate-saved-no-margin", o.calibrateReport({ fit: { ...s.fit, minMargin: null }, saved: true }, "unused", policy)],
   ["route", o.routeReportText(s.route, policy)],

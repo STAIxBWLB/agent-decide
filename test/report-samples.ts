@@ -10,6 +10,12 @@ export const evaluation = { questionId: "ahub.triage.v1", provider: "local", mod
   flip: { n: 38, bothAnswered: 30, agreed: 27, agreement: 0.7105 } };
 export const compare = { n: 40, bothCorrect: 25, aOnly: 3, bOnly: 6, bothWrong: 6, accuracyA: 0.7, accuracyB: 0.775, diff: 0.075, mcnemarP: 0.507812, agreement: 0.85,
   bootstrap: { seed: 1, resamples: 2000, lo: -0.05, hi: 0.2 }, slices: { ko: { n: 20, accuracyA: 0.7, accuracyB: 0.8, diff: 0.1 } } };
+const paired = { n: 5, accuracyA: 0.4, accuracyB: 0.4, diff: 0 };
+const fallback = { total: 5, excluded: 0, eligible: 5, missingOptionSets: 2, candidateAnswered: 3, candidateAbstained: { low_margin: 1, timeout: 1 },
+  bothAbstained: 1, baselineCorrect: 2, composedCorrect: 3, gains: 2, losses: 1, candidateCoverage: 0.6, composedCoverage: 0.8, netCorrectFraction: 0.2 };
+export const compareFallback = { ...paired, bothCorrect: 0, aOnly: 2, bOnly: 2, bothWrong: 1, agreement: 0, mcnemarP: 1,
+  bootstrap: { seed: 1, resamples: 2000, lo: -0.8, hi: 0.8 }, slices: { ko: paired },
+  fallbackToA: { ...fallback, total: 6, excluded: 1, slices: { ko: fallback } } };
 const split = (a: number) => ({ n: 54, accuracy: a, coverage: 0.9, selectiveAccuracy: 0.88, ece: 0.05, brier: 0.3 });
 export const fit = { questionId: "ahub.triage.v1", provider: "local", model: "qwen3-8b", n: 200, temperature: 1.578, minMargin: 0.485 as number | null, targetAccuracy: 0.9,
   metrics: { raw: split(0.796), calibrated: split(0.81) } };

@@ -36,6 +36,8 @@ test("public entry points validate their inputs like the CLI, before any request
     ["compareRows seed", () => api.compareRows([], [], {} as never)],
     ["compareRows rows", () => api.compareRows([{ v: 1 }] as never, [], { seed: 1 })],
     ["compareRows resamples", () => api.compareRows([], [], { seed: 1, resamples: -1 })],
+    ["compareRows fallbackToA", () => api.compareRows([], [], { seed: 1, fallbackToA: "false" as never })],
+    ["compareRows null fallback", () => api.compareRows([], [], { seed: 1, fallbackToA: null as never })],
     ["compareRows options", () => api.compareRows([], [], { seed: 1, extra: true } as never)],
     ["evaluate row", () => api.evaluate(question, [{ state: "s", label: "nope" }], good, key)],
     ["predict row id", () => api.predict(question, [{ state: "s" } as never], good, key)],

@@ -353,19 +353,68 @@ export function parseResultRows(text: string): EvalRowResult[] {
   return rows;
 }
 
-export interface CompareOptions { seed: number; resamples?: number }
+export interface CompareOptions { seed: number; resamples?: number; fallbackToA?: boolean }
 export function parseCompareOptions(raw: unknown): Required<CompareOptions> {
-  const o = fields(raw, ["seed", "resamples"], "eval compare options");
+  const o = fields(raw, ["seed", "resamples", "fallbackToA"], "eval compare options");
   if (typeof o.seed !== "number" || !Number.isInteger(o.seed) || o.seed < 0 || o.seed > 4294967295) throw new UsageError("eval compare: seed is required, give an integer from 0 to 4294967295");
   const resamples = o.resamples === undefined ? 2000 : o.resamples;
   if (typeof resamples !== "number" || !Number.isSafeInteger(resamples) || resamples < 1) throw new UsageError("eval compare: resamples must be a positive safe integer");
-  return { seed: o.seed, resamples };
+  if (o.fallbackToA !== undefined && typeof o.fallbackToA !== "boolean") throw new UsageError("eval compare: set fallbackToA to true or false");
+  return { seed: o.seed, resamples, fallbackToA: o.fallbackToA ?? false };
 }
 export interface CompareSlice { n: number; accuracyA: number | null; accuracyB: number | null; diff: number | null }
 export interface CompareReport extends CompareSlice {
   bothCorrect: number; aOnly: number; bOnly: number; bothWrong: number; mcnemarP: number;
   bootstrap: { seed: number; resamples: number; lo: number | null; hi: number | null };
   agreement: number | null; slices: Record<string, CompareSlice>;
+  fallbackToA?: FallbackMetrics & { slices: Record<string, FallbackMetrics> };
+}
+
+function fallbackCounts() {
+  return { total: 0, excluded: 0, missingOptionSets: 0, candidateAnswered: 0, candidateAbstained: {} as Record<string, number>,
+    bothAbstained: 0, baselineCorrect: 0, composedCorrect: 0, gains: 0, losses: 0 };
+}
+type FallbackCounts = ReturnType<typeof fallbackCounts>;
+type FallbackMetrics = ReturnType<typeof fallbackMetrics>;
+
+function fallbackMetrics(counts: FallbackCounts) {
+  const eligible = counts.total - counts.excluded;
+  return { ...counts, eligible,
+    candidateCoverage: eligible ? counts.candidateAnswered / eligible : null,
+    composedCoverage: eligible ? (eligible - counts.bothAbstained) / eligible : null,
+    netCorrectFraction: eligible ? (counts.gains - counts.losses) / eligible : null };
+}
+
+/** Score the recorded choices only. A low-margin top prediction is still an abstention. */
+function addFallback(all: FallbackCounts, slices: Map<string, FallbackCounts>, a: EvalRowResult, b: EvalRowResult) {
+  const groups = [all];
+  for (const tag of a.tags) {
+    const group = slices.get(tag) ?? fallbackCounts();
+    slices.set(tag, group);
+    groups.push(group);
+  }
+  if (a.skipped || b.skipped) {
+    for (const g of groups) { g.total++; g.excluded++; }
+    return;
+  }
+  const ids = Object.keys(a.probabilities), sizeB = Object.keys(b.probabilities).length;
+  const missing = !ids.length || !sizeB;
+  if (!missing && (ids.length !== sizeB || ids.some(id => !Object.hasOwn(b.probabilities, id))))
+    throw new UsageError(`eval compare: option IDs differ at row ${a.n}, use results from the same question for --fallback-to-a`);
+  const baseline = a.choice === a.label;
+  const composed = (b.choice ?? a.choice) === a.label;
+  for (const g of groups) {
+    g.total++;
+    if (missing) g.missingOptionSets++;
+    if (b.abstain) {
+      g.candidateAbstained[b.reason] = (g.candidateAbstained[b.reason] ?? 0) + 1;
+      if (a.abstain) g.bothAbstained++;
+    } else g.candidateAnswered++;
+    if (baseline) g.baselineCorrect++;
+    if (composed) g.composedCorrect++;
+    if (composed && !baseline) g.gains++;
+    if (baseline && !composed) g.losses++;
+  }
 }
 
 /** Exact two-sided binomial test on discordant pairs, evaluated from the smaller tail. */
@@ -398,15 +447,17 @@ function compareMetrics(deltas: { a: number; b: number }[]): CompareSlice {
 
 /** Pair full input sequences by index and hash, excluding a pair if either side was skipped. No winner verdict. */
 export async function compareRows(a: EvalRowResult[], b: EvalRowResult[], options: CompareOptions): Promise<CompareReport> {
-  const { seed, resamples } = parseCompareOptions(options);
+  const { seed, resamples, fallbackToA } = parseCompareOptions(options);
   if (!Array.isArray(a) || !Array.isArray(b)) throw new UsageError("eval compare: give two arrays of per-row results");
   a = Array.from(a, (r, i) => parseRowResult(r, i)); b = Array.from(b, (r, i) => parseRowResult(r, i));
   if (a.length !== b.length) throw new UsageError("eval compare: row count mismatch");
   const deltas: { a: number; b: number }[] = [], slices = new Map<string, { a: number; b: number }[]>();
+  const fallback = fallbackToA ? { all: fallbackCounts(), slices: new Map<string, FallbackCounts>() } : undefined;
   let bothCorrect = 0, aOnly = 0, bOnly = 0, bothWrong = 0, agreed = 0;
   for (let i = 0; i < a.length; i++) {
     const x = a[i]!, y = b[i]!;
     if (x.n !== y.n || x.rowSha256 !== y.rowSha256 || x.id !== y.id || x.label !== y.label || JSON.stringify([...x.tags].sort()) !== JSON.stringify([...y.tags].sort())) throw new UsageError(`eval compare: row ${i} identity mismatch`);
+    if (fallback) addFallback(fallback.all, fallback.slices, x, y);
     if (x.skipped || y.skipped) continue;
     const ac = !x.abstain && x.choice === x.label, bc = !y.abstain && y.choice === y.label;
     if (ac && bc) bothCorrect++; else if (ac) aOnly++; else if (bc) bOnly++; else bothWrong++;
@@ -424,5 +475,7 @@ export async function compareRows(a: EvalRowResult[], b: EvalRowResult[], option
   boot.sort((a, b) => a - b);
   return { ...compareMetrics(deltas), bothCorrect, aOnly, bOnly, bothWrong, mcnemarP: mcnemar(aOnly, bOnly),
     bootstrap: { seed, resamples, lo: percentile(boot, 0.025), hi: percentile(boot, 0.975) },
-    agreement: n ? agreed / n : null, slices: Object.fromEntries([...slices].map(([tag, ds]) => [tag, compareMetrics(ds)])) };
+    agreement: n ? agreed / n : null, slices: Object.fromEntries([...slices].map(([tag, ds]) => [tag, compareMetrics(ds)])),
+    ...(fallback ? { fallbackToA: { ...fallbackMetrics(fallback.all),
+      slices: Object.fromEntries([...fallback.slices].map(([tag, counts]) => [tag, fallbackMetrics(counts)])) } } : {}) };
 }

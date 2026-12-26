@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `adec shadow report` and the console now show how many labelled choices contribute to agreement. The library, JSON and MCP reports also separate option labels from other outcomes and count comparisons with a current choice, Korean tags and ambiguous labels (#88).
+- `adec eval compare --fallback-to-a` adds a descriptive summary of gains, losses and coverage when B keeps A's choice on abstention. The library option is `fallbackToA: true`. The original comparison and paired tests are unchanged (#89).
+
 ## [0.5.1] - 2026-12-26
 
 - `adec providers --check` sends one fixed synthetic question to every configured provider and reports the latency or the cause of the failure. It writes no shadow row and exits 1 when a provider fails (#81).

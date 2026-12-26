@@ -30,8 +30,37 @@ test("AC7: shadow records hold no state, instructions or descriptions, and repor
     expect(fake.seen[0]!.body).not.toHaveProperty("current");
     expect(fake.seen[0]!.body).not.toHaveProperty("tags");
     const [r] = await shadowReport(dir);
-    expect(r).toEqual({ questionId: "test.triage.v1", decisions: 3, abstained: { low_margin: 1 }, labelled: 2, agreed: 1, agreement: 0.5, lastAnsweredAt: expect.any(String), lastFailure: null });
+    expect(r).toEqual({ questionId: "test.triage.v1", decisions: 3, abstained: { low_margin: 1 }, labelled: 2, agreed: 1, agreement: 0.5,
+      compared: 2, optionWithoutChoice: 0, otherWithChoice: 0, otherWithoutChoice: 0, ambiguousLabels: 0,
+      withCurrent: 1, differentFromCurrent: 1, koCompared: 1, lastAnsweredAt: expect.any(String), lastFailure: null });
   } finally { fake.stop(); }
+});
+
+test("#88: only labelled choices with an option label contribute to agreement", async () => {
+  const dir = tempDir();
+  const file = join(dir, "2026-12.jsonl");
+  const add = (row: object) => appendFileSync(file, JSON.stringify({ v: 1, ...row }) + "\n");
+  const decision = { kind: "decision", questionId: "q", options: ["a", "b"], choice: "a", current: "a", tags: ["ko"] };
+  const outcome = (id: number, label: string) => add({ kind: "outcome", id: String(id), label });
+  add({ ...decision, id: "1" });
+  add({ ...decision, id: "2" });
+  add({ ...decision, id: "3", choice: null, abstain: true, reason: "http" });
+  add({ ...decision, id: "4", choice: null, abstain: true, reason: "low_margin" });
+  add({ ...decision, id: "5" });
+  outcome(1, "a"); outcome(2, "accepted"); outcome(3, "rejected"); outcome(4, "a");
+  const [q] = await shadowReport(dir);
+  expect(q).toMatchObject({ decisions: 5, labelled: 4, compared: 1, optionWithoutChoice: 1, otherWithChoice: 1,
+    otherWithoutChoice: 1, withCurrent: 1, differentFromCurrent: 0, koCompared: 1, agreed: 1, agreement: 1, ambiguousLabels: 0 });
+  outcome(1, "b");
+  expect((await shadowReport(dir))[0]).toMatchObject({ labelled: 4, compared: 1, agreement: 0 });
+  outcome(1, "unknown"); outcome(4, "rejected");
+  add({ ...decision, id: "6", questionId: "r", options: ["a", "accepted"] });
+  add({ ...decision, id: "7", questionId: "r", options: ["a", "unknown"], choice: null, abstain: true, reason: "http" });
+  outcome(6, "accepted"); outcome(7, "unknown");
+  const [generic, collision] = await shadowReport(dir);
+  expect(generic).toMatchObject({ questionId: "q", labelled: 4, compared: 0, otherWithChoice: 2, otherWithoutChoice: 2,
+    optionWithoutChoice: 0, withCurrent: 0, koCompared: 0, agreement: null, ambiguousLabels: 0 });
+  expect(collision).toMatchObject({ questionId: "r", labelled: 2, compared: 1, optionWithoutChoice: 1, ambiguousLabels: 2, agreement: 0 });
 });
 
 test("outcome labels must be an option id or a closed word, for a known decision", async () => {

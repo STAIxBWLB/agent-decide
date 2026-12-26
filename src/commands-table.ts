@@ -80,12 +80,13 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
   {
     name: "eval compare", group: "evaluate",
-    usage: "eval compare <a> <b> --seed <n> [--resamples <n>] [--json]",
+    usage: "eval compare <a> <b> --seed <n> [--resamples <n>] [--fallback-to-a] [--json]",
     summary: "compare two per-row result files with paired tests",
-    options: { "--seed": "value", "--resamples": "value", ...json },
-    flags: { "--seed": "bootstrap seed, 0 to 4294967295 (required)", "--resamples": "bootstrap resamples (default 2000)", ...JSON_FLAG },
-    examples: ["adec eval compare a.jsonl b.jsonl --seed 1"],
-    details: "Inputs are --rows-out files from eval or score. Reports exact McNemar and a seeded paired bootstrap; makes no winner recommendation.",
+    options: { "--seed": "value", "--resamples": "value", "--fallback-to-a": "flag", ...json },
+    flags: { "--seed": "bootstrap seed, 0 to 4294967295 (required)", "--resamples": "bootstrap resamples (default 2000)",
+      "--fallback-to-a": "also score B using A when B abstains", ...JSON_FLAG },
+    examples: ["adec eval compare a.jsonl b.jsonl --seed 1", "adec eval compare a.jsonl b.jsonl --seed 1 --fallback-to-a"],
+    details: "Use --rows-out files from eval or score. McNemar and the paired bootstrap compare A and B alone. The optional fallback summary is descriptive.",
   },
   {
     name: "predict", group: "evaluate",

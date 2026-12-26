@@ -60,7 +60,7 @@ test("AC1: Models and Shadow snapshots are content-free and fit the table bounds
   expect(models.models[0]).not.toHaveProperty("adapterSha256");
   expect(models.metrics[0]).toMatchObject({ ece: 0.04, brier: 0.12, selectiveAccuracy: 0.92, targetAccuracy: 0.9 });
   const shadow: any = await p.snapshot({ after: 0, panel: "shadow" });
-  expect(shadow.questions[0]).toMatchObject({ questionId: "q.next", decisions: 2, labelled: 1 });
+  expect(shadow.questions[0]).toMatchObject({ questionId: "q.next", decisions: 2, labelled: 1, compared: 0, otherWithChoice: 1, agreement: null });
   expect(shadow.policies[0]).toMatchObject({ policyId: "test.chat", routes: 1 });
   expect(shadow.margins).toEqual([0.6, 0.6]);
   const all = JSON.stringify([models, shadow, await p.snapshot({ after: 0, panel: "inbox" })]);
@@ -96,6 +96,19 @@ test("AC1: the panel renders through a fake host.ui for each panel", async () =>
     expect(mounted.length).toBeGreaterThan(0);
   }
   for (const name of ["table", "bars", "spark", "detail", "row"]) expect(calls).toContain(name);
+});
+
+test("#88: Shadow distinguishes unknown support, zero support and zero agreement", async () => {
+  const panel = await import(join(import.meta.dir, "..", "src", "ui", "panel.js"));
+  const q = { questionId: "q", decisions: 1, labelled: 1, agreement: null };
+  const questions = [q, { ...q, compared: 0 }, { ...q, compared: 1, agreement: 0 }];
+  const tables: any[] = [];
+  const view = panel.default({ ui: { table: (t: unknown) => tables.push(t) }, mount: { replaceChildren() {} },
+    onSnapshot() {}, snapshot: async () => ({ questions }) });
+  view.show("shadow");
+  await Promise.resolve();
+  expect(tables[0].columns.map((c: { key: string }) => c.key)).toContain("compared");
+  expect(tables[0].rows).toMatchObject([{ compared: "-", agreement: "" }, { compared: 0, agreement: "" }, { compared: 1, agreement: 0 }]);
 });
 
 test("AC1: inbox lists unlabelled records with a valid label form; labelling records the identity hash", async () => {

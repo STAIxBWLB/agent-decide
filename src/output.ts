@@ -4,6 +4,7 @@ import { asciiMarkers, cellWidth, errorSpans, markerCell, paint, Report, resolve
 import type { RouteOutcomeCalibration, RouteOutcomeEvaluation } from "./route-outcome.ts";
 import type { PlacementDecision } from "./place.ts";
 import type { PlacementReport, ProviderHealth } from "./shadow.ts";
+import type { CompareReport } from "./eval.ts";
 import type { manifest } from "./mcp.ts";
 
 export const TOOL = "adec";
@@ -167,12 +168,7 @@ export function evalReport(e: EvalView, policy: OutputPolicy): string {
   return done(r, policy);
 }
 
-export interface CompareView {
-  n: number; bothCorrect: number; aOnly: number; bOnly: number; bothWrong: number; accuracyA: number | null; accuracyB: number | null; diff: number | null;
-  mcnemarP: number; agreement: number | null; bootstrap: { seed: number; resamples: number; lo: number | null; hi: number | null };
-  slices: Record<string, { n: number; accuracyA: number | null; accuracyB: number | null; diff: number | null }>;
-}
-export function compareReport(c: CompareView, policy: OutputPolicy): string {
+export function compareReport(c: CompareReport, policy: OutputPolicy): string {
   const r = report(policy).header("adec", "eval compare", `${c.n} paired rows`);
   r.section("Paired counts").kv([["both correct", String(c.bothCorrect)], ["A only", String(c.aOnly)], ["B only", String(c.bOnly)], ["both wrong", String(c.bothWrong)]]);
   r.section("Accuracy").kv([["A", fmt(c.accuracyA)], ["B", fmt(c.accuracyB)], ["diff (B - A)", fmt(c.diff)], ["McNemar p", fmt(c.mcnemarP, 6)], ["agreement", fmt(c.agreement)]]);
@@ -180,6 +176,22 @@ export function compareReport(c: CompareView, policy: OutputPolicy): string {
   const tags = Object.entries(c.slices);
   if (tags.length) r.section("Slices", String(tags.length)).table(["tag", "n", "accuracy A", "accuracy B", "diff"],
     tags.map(([t, s]) => [t, String(s.n), fmt(s.accuracyA), fmt(s.accuracyB), fmt(s.diff)]), 4, { columnCaps: [24, null, null, null, null], clip: true });
+  const f = c.fallbackToA;
+  if (f) {
+    r.section("Fallback to A", "descriptive")
+      .note("Keep A when B abstains. The paired tests above compare A and B alone.")
+      .kv([["eligible", `${f.eligible} of ${f.total} (${f.excluded} excluded)`],
+        ["B answers", String(f.candidateAnswered)], ["B abstentions", words(f.candidateAbstained)],
+        ["both abstained", String(f.bothAbstained)], ["missing option sets", String(f.missingOptionSets)],
+        ["B coverage", fmt(f.candidateCoverage)], ["final coverage", fmt(f.composedCoverage)],
+        ["A correct", String(f.baselineCorrect)], ["final correct", String(f.composedCorrect)],
+        ["gains", String(f.gains)], ["losses", String(f.losses)], ["net (final - A)", fmt(f.netCorrectFraction)]]);
+    const groups = Object.entries(f.slices);
+    if (groups.length) r.section("Fallback by tag", String(groups.length))
+      .table(["tag", "eligible", "B cov.", "final cov.", "gains", "losses", "net"],
+        groups.map(([tag, s]) => [tag, String(s.eligible), fmt(s.candidateCoverage), fmt(s.composedCoverage),
+          String(s.gains), String(s.losses), fmt(s.netCorrectFraction)]), 0, { clip: true });
+  }
   return done(r, policy);
 }
 
@@ -320,7 +332,7 @@ export function placementText(value: PlacementDecision, policy: OutputPolicy): s
 
 export interface ShadowView {
   placements?: readonly PlacementReport[];
-  questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreement: number | null; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
+  questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; compared?: number; agreement: number | null; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
   policies: readonly { policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number; labelled: number; outcomes: Record<string, number>; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
 }
 const words = (o: Record<string, number>) => counts(o).map(([k, n]) => `${n} ${k}`).join(", ") || "none";
@@ -331,8 +343,8 @@ export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolic
     return done(r.bullet("absent", "no decisions or routes yet").note("adec ask and adec route record here; see adec help ask."), policy);
   }
   r.section("Questions", String(s.questions.length));
-  if (s.questions.length) r.table(["question", "decisions", "labelled", "agreement", "abstained"],
-    s.questions.map(q => [q.questionId, String(q.decisions), String(q.labelled), fmt(q.agreement), words(q.abstained)]), 4, { columnCaps: [24, null, null, null, null], clip: true });
+  if (s.questions.length) r.table(["question", "decisions", "labelled", "compared", "agreement", "abstained"],
+    s.questions.map(q => [q.questionId, String(q.decisions), String(q.labelled), String(q.compared ?? "-"), fmt(q.agreement), words(q.abstained)]), 5, { columnCaps: [24, null, null, null, null, null], clip: true });
   else r.bullet("absent", "none");
   r.section("Policies", String(s.policies.length));
   if (s.policies.length) r.table(["policy", "routes", "fallback", "pinned", "labelled", "by reason", "outcomes"],

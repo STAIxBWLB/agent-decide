@@ -209,7 +209,8 @@ async function run(p: Parsed, io: Io, policy: OutputPolicy): Promise<number> {
     }
     case "eval compare": {
       noPositional(p, 2);
-      const opts = parseCompareOptions({ seed: Number(need(p, "--seed")), ...(p.values["--resamples"] === undefined ? {} : { resamples: Number(p.values["--resamples"]) }) });
+      const opts = parseCompareOptions({ seed: Number(need(p, "--seed")), fallbackToA: p.flags.has("--fallback-to-a"),
+        ...(p.values["--resamples"] === undefined ? {} : { resamples: Number(p.values["--resamples"]) }) });
       const a = parseResultRows(await readTextBounded(p.positional[0]!, SET_BYTES, "eval results A"));
       const b = parseResultRows(await readTextBounded(p.positional[1]!, SET_BYTES, "eval results B"));
       const r = await compareRows(a, b, opts);

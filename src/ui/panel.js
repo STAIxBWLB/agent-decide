@@ -60,9 +60,11 @@ function shadow(ui, s, id) {
     columns: [
       { key: "questionId", label: "Question" }, { key: "decisions", label: "Decisions", align: "end", format: "number" },
       { key: "abstained", label: "Abstained" }, { key: "labelled", label: "Labelled", align: "end", format: "number" },
+      { key: "compared", label: "Compared", align: "end", format: "number" },
       { key: "agreement", label: "Agreement", align: "end", format: "percent" },
     ],
-    rows: questions.map((q) => ({ questionId: q.questionId, decisions: q.decisions, abstained: words(q.abstained), labelled: q.labelled, agreement: q.agreement === null ? "" : pct(q.agreement) })),
+    rows: questions.map((q) => ({ questionId: q.questionId, decisions: q.decisions, abstained: words(q.abstained),
+      labelled: q.labelled, compared: q.compared ?? "-", agreement: pct(q.agreement) })),
   }));
   if (policies.length) out.push(ui.table({
     caption: "Routes by policy",

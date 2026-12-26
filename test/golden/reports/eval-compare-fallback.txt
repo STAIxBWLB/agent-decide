@@ -1,0 +1,42 @@
+ adec eval compare  5 paired rows
+
+▸ Paired counts
+  both correct:  0
+  A only:        2
+  B only:        2
+  both wrong:    1
+
+▸ Accuracy
+  A:             0.400
+  B:             0.400
+  diff (B - A):  0.000
+  McNemar p:     1.000000
+  agreement:     0.000
+
+▸ Bootstrap
+  seed:          1
+  resamples:     2000
+  95% interval:  [-0.800, 0.800]
+
+▸ Slices (1)
+  TAG  N  ACCURACY A  ACCURACY B  DIFF
+  ko   5  0.400       0.400       0.000
+
+▸ Fallback to A (descriptive)
+  Keep A when B abstains. The paired tests above compare A and B alone.
+  eligible:             5 of 6 (1 excluded)
+  B answers:            3
+  B abstentions:        1 low_margin, 1 timeout
+  both abstained:       1
+  missing option sets:  2
+  B coverage:           0.600
+  final coverage:       0.800
+  A correct:            2
+  final correct:        3
+  gains:                2
+  losses:               1
+  net (final - A):      0.200
+
+▸ Fallback by tag (1)
+  TAG         ELIGIBLE  B COV.  FINAL COV.  GAINS  LOSSES  NET
+  ko          5         0.600   0.800       2      1       0.200

@@ -16,6 +16,7 @@ const families = (policy: o.OutputPolicy): [string, string][] => [
   ["ask-abstained", o.askReport(s.abstained as never, { labels }, policy, s.NOW)],
   ["eval", o.evalReport(s.evaluation, policy)],
   ["eval-compare", o.compareReport(s.compare, policy)],
+  ["eval-compare-fallback", o.compareReport(s.compareFallback, policy)],
   ["calibrate-preview", o.calibrateReport({ fit: s.fit, saved: false }, "adec calibrate --question triage.json --set labelled.jsonl", policy)],
   ["calibrate-saved-no-margin", o.calibrateReport({ fit: { ...s.fit, minMargin: null }, saved: true }, "unused", policy)],
   ["route", o.routeReportText(s.route, policy)],
@@ -161,6 +162,16 @@ test("conformance over every command: human output fits 80 columns, color on/off
     expect(json.out).not.toContain("\x1b");
     expect(JSON.parse(json.out)).toHaveProperty("questions");
   } finally { fake.stop(); }
+});
+
+test("#88: human reports distinguish older counts, no comparable labels and no matches", () => {
+  const q = { decisions: 1, abstained: {}, labelled: 1, agreement: null, lastAnsweredAt: null, lastFailure: null };
+  const text = o.shadowReportText({ policies: [], questions: [
+    { ...q, questionId: "old" }, { ...q, questionId: "none", compared: 0 }, { ...q, questionId: "miss", compared: 1, agreement: 0 },
+  ] }, "/d", policyFor("never", { LANG: "en_US.UTF-8" }));
+  expect(text).toMatch(/old\s+1\s+1\s+-\s+-/);
+  expect(text).toMatch(/none\s+1\s+1\s+0\s+-/);
+  expect(text).toMatch(/miss\s+1\s+1\s+1\s+0\.000/);
 });
 
 test("#81: an answer and a failure in the same millisecond keep the warning", () => {

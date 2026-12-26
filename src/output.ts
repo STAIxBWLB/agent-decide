@@ -320,7 +320,7 @@ export function placementText(value: PlacementDecision, policy: OutputPolicy): s
 
 export interface ShadowView {
   placements?: readonly PlacementReport[];
-  questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreement: number | null; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
+  questions: readonly { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; compared?: number; agreement: number | null; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
   policies: readonly { policyId: string; routes: number; byReason: Record<string, number>; fallbackApplied: number; pinned: number; labelled: number; outcomes: Record<string, number>; lastAnsweredAt: string | null; lastFailure: ProviderHealth["lastFailure"] }[];
 }
 const words = (o: Record<string, number>) => counts(o).map(([k, n]) => `${n} ${k}`).join(", ") || "none";
@@ -331,8 +331,8 @@ export function shadowReportText(s: ShadowView, dir: string, policy: OutputPolic
     return done(r.bullet("absent", "no decisions or routes yet").note("adec ask and adec route record here; see adec help ask."), policy);
   }
   r.section("Questions", String(s.questions.length));
-  if (s.questions.length) r.table(["question", "decisions", "labelled", "agreement", "abstained"],
-    s.questions.map(q => [q.questionId, String(q.decisions), String(q.labelled), fmt(q.agreement), words(q.abstained)]), 4, { columnCaps: [24, null, null, null, null], clip: true });
+  if (s.questions.length) r.table(["question", "decisions", "labelled", "compared", "agreement", "abstained"],
+    s.questions.map(q => [q.questionId, String(q.decisions), String(q.labelled), String(q.compared ?? "-"), fmt(q.agreement), words(q.abstained)]), 5, { columnCaps: [24, null, null, null, null, null], clip: true });
   else r.bullet("absent", "none");
   r.section("Policies", String(s.policies.length));
   if (s.policies.length) r.table(["policy", "routes", "fallback", "pinned", "labelled", "by reason", "outcomes"],

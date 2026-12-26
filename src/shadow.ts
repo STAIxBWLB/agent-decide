@@ -135,34 +135,58 @@ function trackHealth(health: ProviderHealth, row: DecisionRecord | RouteRecord):
   } else if ((row.reason === "ok" || row.reason === "low_margin") && (health.lastAnsweredAt === null || row.at > health.lastAnsweredAt)) health.lastAnsweredAt = row.at;
 }
 
-export interface QuestionReport extends ProviderHealth { questionId: string; decisions: number; abstained: Record<string, number>; labelled: number; agreed: number; agreement: number | null }
+export interface QuestionReport extends ProviderHealth {
+  questionId: string; decisions: number; abstained: Record<string, number>; labelled: number;
+  compared: number; optionWithoutChoice: number; otherWithChoice: number; otherWithoutChoice: number;
+  withCurrent: number; differentFromCurrent: number; koCompared: number; ambiguousLabels: number;
+  agreed: number; agreement: number | null;
+}
 
-/** Per-question counts; the latest outcome for a decision wins; agreement counts labelled decisions with a choice. */
 function checkDir(dir: unknown, what: string): void {
   if (typeof dir !== "string" || !dir) throw new UsageError(`${what}: give the shadow directory (shadowDir of ADEC_HOME)`);
 }
 
+/** Last outcome in log order wins. Only a choice paired with an option label contributes to agreement. */
 export async function shadowReport(dir: string): Promise<QuestionReport[]> {
   checkDir(dir, "shadowReport");
   const rows = await readRecords(dir);
   const outcomes = new Map<string, string>();
   for (const r of rows) if (r.kind === "outcome") outcomes.set(r.id, r.label);
-  const by = new Map<string, QuestionReport & { compared: number }>();
+  const by = new Map<string, QuestionReport>();
   for (const r of rows) {
     if (r.kind !== "decision") continue;
-    const q = by.get(r.questionId) ?? { questionId: r.questionId, decisions: 0, abstained: {}, labelled: 0, agreed: 0, agreement: null, compared: 0, lastAnsweredAt: null, lastFailure: null };
+    const q: QuestionReport = by.get(r.questionId) ?? {
+      questionId: r.questionId, decisions: 0, abstained: {}, labelled: 0, agreed: 0, agreement: null,
+      compared: 0, optionWithoutChoice: 0, otherWithChoice: 0, otherWithoutChoice: 0,
+      withCurrent: 0, differentFromCurrent: 0, koCompared: 0, ambiguousLabels: 0,
+      lastAnsweredAt: null, lastFailure: null,
+    };
     q.decisions++;
     trackHealth(q, r);
     if (r.abstain) q.abstained[r.reason] = (q.abstained[r.reason] ?? 0) + 1;
     const label = outcomes.get(r.id);
     if (label !== undefined) {
       q.labelled++;
-      if (r.choice !== null && r.options.includes(label)) { q.compared++; if (label === r.choice) q.agreed++; }
+      const option = Array.isArray(r.options) && r.options.includes(label);
+      if (option && OUTCOME_WORDS.some(word => word === label)) q.ambiguousLabels++;
+      if (r.choice === null) {
+        if (option) q.optionWithoutChoice++;
+        else q.otherWithoutChoice++;
+      } else if (!option) q.otherWithChoice++;
+      else {
+        q.compared++;
+        if (label === r.choice) q.agreed++;
+        if (r.current !== undefined) {
+          q.withCurrent++;
+          if (r.current !== r.choice) q.differentFromCurrent++;
+        }
+        if (Array.isArray(r.tags) && r.tags.includes("ko")) q.koCompared++;
+      }
     }
     by.set(r.questionId, q);
   }
   return [...by.values()].sort((a, b) => a.questionId.localeCompare(b.questionId))
-    .map(({ compared, ...q }) => ({ ...q, agreement: compared ? q.agreed / compared : null }));
+    .map(q => ({ ...q, agreement: q.compared ? q.agreed / q.compared : null }));
 }
 
 export interface PolicyReport extends ProviderHealth {

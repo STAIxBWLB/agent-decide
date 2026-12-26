@@ -1,8 +1,8 @@
  adec shadow report  /home/u/.adec/shadow
 
 ▸ Questions (1)
-  QUESTION        DECISIONS  LABELLED  AGREEMENT  ABSTAINED
-  ahub.triage.v1  120        80        0.850      9 low_margin, 1 http
+  QUESTION        DECISIONS  LABELLED  COMPARED  AGREEMENT  ABSTAINED
+  ahub.triage.v1  120        80        60        0.850      9 low_margin, 1 http
 
 ▸ Policies (1)
   POLICY  ROUTES  FALLBACK  PINNED  LABELLED  BY REASON            OUTCOMES

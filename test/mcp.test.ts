@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ResultTooLarge, runTranscripts, type Tool, type TranscriptCase, type TranscriptResult } from "@staix/mcp-stdio";
 import pkg from "../package.json" with { type: "json" };
 import { main } from "../src/cli.ts";
-import { readRecords } from "../src/shadow.ts";
+import { readRecords, shadowReport } from "../src/shadow.ts";
 import { FRAME_BYTES, serveOptions } from "../src/mcp.ts";
 import { fakeServer, question, systemOneAnswer, tempDir } from "./fakes.ts";
 
@@ -72,10 +72,18 @@ test("AC9: initialize, tools/list and each tool over a spawned adec mcp; invalid
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } },
       { jsonrpc: "2.0", method: "notifications/initialized" },
       call(2, "adec_shadow_label", { id: routed.id, label: "completed" }),
+      call(4, "adec_shadow_label", { id: decision.id, label: "implement" }),
       call(3, "adec_shadow_report", {}),
     ]);
     expect(JSON.parse(labelled.find(m => m.id === 2).result.content[0].text)).toMatchObject({ kind: "outcome", label: "completed" });
-    expect(JSON.parse(labelled.find(m => m.id === 3).result.content[0].text).policies[0]).toMatchObject({ policyId: "chat", outcomes: { completed: 1 } });
+    const report = JSON.parse(labelled.find(m => m.id === 3).result.content[0].text);
+    expect(report.policies[0]).toMatchObject({ policyId: "chat", outcomes: { completed: 1 } });
+    expect(report.questions[0]).toMatchObject({ compared: 1, withCurrent: 1, differentFromCurrent: 1, koCompared: 1, agreement: 1 });
+    expect(report.questions).toEqual(await shadowReport(join(home, "shadow")));
+    const cli: string[] = [];
+    expect(await main(["shadow", "report", "--json"], { env: { ADEC_HOME: home }, out: s => cli.push(s), err: s => err.push(s) })).toBe(0);
+    expect(JSON.parse(cli[0]!).questions).toEqual(report.questions);
+    expect(cli[0]).not.toContain(decision.id);
     for (const m of r) expect(JSON.stringify(m)).not.toContain(KEY);
     for (const secret of ["STATE-SENTINEL", "EVIDENCE-SENTINEL", "TURN-SENTINEL", "INSTRUCTIONS-SENTINEL", "DESCRIPTION-SENTINEL"]) {
       expect(JSON.stringify(r)).not.toContain(secret);

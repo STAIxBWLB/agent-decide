@@ -163,6 +163,16 @@ test("conformance over every command: human output fits 80 columns, color on/off
   } finally { fake.stop(); }
 });
 
+test("#88: human reports distinguish older counts, no comparable labels and no matches", () => {
+  const q = { decisions: 1, abstained: {}, labelled: 1, agreement: null, lastAnsweredAt: null, lastFailure: null };
+  const text = o.shadowReportText({ policies: [], questions: [
+    { ...q, questionId: "old" }, { ...q, questionId: "none", compared: 0 }, { ...q, questionId: "miss", compared: 1, agreement: 0 },
+  ] }, "/d", policyFor("never", { LANG: "en_US.UTF-8" }));
+  expect(text).toMatch(/old\s+1\s+1\s+-\s+-/);
+  expect(text).toMatch(/none\s+1\s+1\s+0\s+-/);
+  expect(text).toMatch(/miss\s+1\s+1\s+1\s+0\.000/);
+});
+
 test("#81: an answer and a failure in the same millisecond keep the warning", () => {
   const at = "2026-11-28T10:00:00.000Z", health = { lastAnsweredAt: at, lastFailure: { at, reason: "http", httpCause: "status_503" as const } };
   const text = o.shadowReportText({ questions: [{ questionId: "q", decisions: 2, abstained: { http: 1 }, labelled: 0, agreement: null, ...health }],

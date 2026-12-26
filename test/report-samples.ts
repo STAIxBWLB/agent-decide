@@ -29,7 +29,7 @@ export const models = [
   { name: "cloud", kind: "logits", model: "gpt-4.1-mini-2025-04-14", onPrem: false, default: false, fits: [] },
 ];
 export const shadow = {
-  questions: [{ questionId: "ahub.triage.v1", decisions: 120, abstained: { low_margin: 9, http: 1 }, labelled: 80, agreement: 0.85,
+  questions: [{ questionId: "ahub.triage.v1", decisions: 120, abstained: { low_margin: 9, http: 1 }, labelled: 80, compared: 60, agreement: 0.85,
     lastAnsweredAt: "2026-11-28T09:00:00.000Z", lastFailure: { at: "2026-11-20T12:00:00.000Z", reason: "http", httpCause: "status_503" as const } }],
   policies: [{ policyId: "chat", routes: 300, byReason: { ok: 280, fallback: 20 }, fallbackApplied: 20, pinned: 140, labelled: 60, outcomes: { completed: 55, failed: 5 },
     lastAnsweredAt: "2026-11-26T12:00:00.000Z", lastFailure: { at: "2026-11-28T10:00:00.000Z", reason: "http", httpCause: "no_response" as const } }],

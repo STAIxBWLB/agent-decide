@@ -179,6 +179,19 @@ Merge those fields into the existing configuration with its `providers` map. In 
 
 `$ADEC_HOME/shadow/YYYY-MM.jsonl`, append-only, mode 0600. Each decision row holds the id, time, questionId, option ids, choice, margin, abstention and reason, provider, model, optional configured version, latency, label mass and the sha256 of the state. A decision or route row with reason `http` also holds `httpCause`: `no_response`, `status_<code>` or `body_failed` (rows written before 0.5.1 have none, and `shadow export` leaves it out). It never holds the state, the instructions or option descriptions. Route rows hold the policy, the pick, the reason and rules, pin and fallback flags, optional configured decider version, the context size and the sha256 of the turn id and the evidence. `adec shadow label` takes a route id with `completed`, `failed`, `retried` or `unknown`; `adec shadow report --json` returns `{ questions, policies, placements }`.
 
+### Which labels count toward agreement?
+
+For each question, `adec shadow report` uses the last outcome per decision in log read order. The CLI, library and MCP report split `labelled` into four counts.
+
+| Outcome | Choice recorded | No choice |
+| --- | --- | --- |
+| Label is one of this decision's option IDs | `compared` | `optionWithoutChoice` |
+| Other outcome | `otherWithChoice` | `otherWithoutChoice` |
+
+`agreement` is `agreed / compared`. With zero comparisons it is `null`, even if every decision has a review outcome. The human report and console show the denominator beside agreement. A dash in the denominator column means an older report omitted the count.
+
+Of the compared decisions, `withCurrent` records how many include the previous choice, and `differentFromCurrent` counts how many of those changed it. `koCompared` counts compared rows tagged `ko` and may overlap either group. Across **all** labelled decisions, `ambiguousLabels` counts labels that are both an option ID and a generic outcome (`accepted`, `rejected`, `unknown`). They still count as option labels. These full-history counts establish neither independent label provenance nor a dated gate result.
+
 ### Account placement
 
 `adec route placement --request placement.json --json` (or `--request -` for stdin) accepts one snapshot and policy. Example:
